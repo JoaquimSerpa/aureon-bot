@@ -184,36 +184,56 @@ def _chamar_api_shopee(consulta):
     de forma simples, sem mostrar credenciais.
     """
     corpo = json.dumps({"query": consulta}, ensure_ascii=False, separators=(",", ":"))
-    agora = str(int(time.time()))
-    assinatura = hashlib.sha256(
-        (SHOPEE_APP_ID + agora + corpo + SHOPEE_APP_SECRET).encode("utf-8")
-    ).hexdigest()
-    pedido = urllib.request.Request(
-        SHOPEE_ENDPOINT,
-        data=corpo.encode("utf-8"),
-        headers={
-            "Content-Type": "application/json",
-            "Authorization": (
+    # A Shopee às vezes rejeita a primeira ordem do cabeçalho com
+    # erro 10020 (Request Expired). Tentamos as duas ordens conhecidas:
+    # Timestamp antes da Signature, e Signature antes do Timestamp.
+    ordens = ["timestamp_primeiro", "signature_primeiro"]
+    for tentativa, ordem in enumerate(ordens):
+        agora = str(int(time.time()))
+        assinatura = hashlib.sha256(
+            (SHOPEE_APP_ID + agora + corpo + SHOPEE_APP_SECRET).encode("utf-8")
+        ).hexdigest()
+        if ordem == "timestamp_primeiro":
+            cabecalho = (
                 f"SHA256 Credential={SHOPEE_APP_ID}, "
                 f"Timestamp={agora}, Signature={assinatura}"
-            ),
-        },
-        method="POST",
-    )
-    try:
-        with urllib.request.urlopen(pedido, timeout=30) as resposta:
-            dados = json.loads(resposta.read().decode("utf-8"))
-    except Exception as erro:  # noqa: BLE001 — mostrar o erro simples para o usuário
-        print(f"Erro ao falar com a API da Shopee: {erro}")
-        return None
-    erros = dados.get("errors")
-    if erros:
-        for erro in erros:
-            extensoes = erro.get("extensions") or {}
-            codigo = extensoes.get("code", "?")
-            print(f"A Shopee respondeu com erro {codigo}: {erro.get('message', '')}")
-        return None
-    return dados.get("data") or {}
+            )
+        else:
+            cabecalho = (
+                f"SHA256 Credential={SHOPEE_APP_ID}, "
+                f"Signature={assinatura}, Timestamp={agora}"
+            )
+        pedido = urllib.request.Request(
+            SHOPEE_ENDPOINT,
+            data=corpo.encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Authorization": cabecalho,
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(pedido, timeout=30) as resposta:
+                dados = json.loads(resposta.read().decode("utf-8"))
+        except Exception as erro:  # noqa: BLE001 — mostrar o erro simples para o usuário
+            print(f"Erro ao falar com a API da Shopee: {erro}")
+            return None
+        erros = dados.get("errors")
+        if erros:
+            for erro in erros:
+                extensoes = erro.get("extensions") or {}
+                codigo = extensoes.get("code", "?")
+                print(f"A Shopee respondeu com erro {codigo}: {erro.get('message', '')}")
+            # Erro 10020 na primeira ordem: tenta a outra ordem uma vez.
+            if tentativa == 0 and any(
+                str((erro.get("extensions") or {}).get("code", "")) == "10020"
+                for erro in erros
+            ):
+                print("Tentando de novo com a outra ordem de assinatura...")
+                continue
+            return None
+        return dados.get("data") or {}
+    return None
 
 
 def _gerar_link_curto(link_produto):
