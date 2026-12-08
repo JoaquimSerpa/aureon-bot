@@ -6,38 +6,90 @@ Para usar:
 Depois abra no navegador:
     http://localhost:8000
 
-O painel muda os arquivos config.json e fila.json, que o main.py lê.
-Nenhum token ou senha aparece aqui. O token fica só no arquivo .env.
+4 grupos: Casa e Cozinha, Eletrodomésticos, Eletrônicos e Roupas.
+Cada grupo tem config, pendentes, aprovados, postados e pausados
+próprios. Casa e Cozinha usa os arquivos antigos (config.json etc);
+os outros usam config-<grupo>.json etc.
+
+Visual: dashboard de tela cheia, menu lateral, fundo preto
+profundo, verde menta como destaque, minimalista e clean.
+
+Nenhum token ou senha aparece aqui. Tudo fica só no arquivo .env.
 """
 
+import hashlib
 import html
 import json
 import os
 import re
+import subprocess
+import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
-ARQUIVO_CONFIG = os.path.join(PASTA, "config.json")
-ARQUIVO_FILA = os.path.join(PASTA, "fila.json")
-ARQUIVO_POSTADOS = os.path.join(PASTA, "posted.json")
+
+# ---------------------------------------------------------------------------
+# Grupos
+# ---------------------------------------------------------------------------
+GRUPOS = {
+    "casa": {"nome": "Casa e Cozinha", "icone": "🏠",
+             "categoria": "Casa, Cozinha e Decoração"},
+    "eletrodomesticos": {"nome": "Eletrodomésticos", "icone": "🔌",
+                         "categoria": "Eletrodomésticos"},
+    "eletronicos": {"nome": "Eletrônicos", "icone": "💻",
+                    "categoria": "Eletrônicos"},
+    "roupas": {"nome": "Roupas", "icone": "👕", "categoria": "Roupas"},
+}
+GRUPO_PADRAO = "casa"
+
+
+def grupo_valido(slug):
+    """Devolve o slug se existir, senão o grupo padrão."""
+    return slug if slug in GRUPOS else GRUPO_PADRAO
+
+
+def arquivos_grupo(grupo):
+    """Caminhos dos arquivos de um grupo."""
+    grupo = grupo_valido(grupo)
+    if grupo == "casa":
+        sufixo = ""
+    else:
+        sufixo = "-" + grupo
+    return {
+        "config": os.path.join(PASTA, f"config{sufixo}.json"),
+        "fila": os.path.join(PASTA, f"fila{sufixo}.json"),
+        "postados": os.path.join(PASTA, f"posted{sufixo}.json"),
+        "pendentes": os.path.join(PASTA, f"pendentes{sufixo}.json"),
+        "aprovados": os.path.join(PASTA, f"aprovados{sufixo}.json"),
+        "pausados": os.path.join(PASTA, f"pausados{sufixo}.json"),
+    }
+
 
 PADRAO = {
     "categoria": "Casa, Cozinha e Decoração",
     "desconto_minimo": 40,
+    "vendas_minimas": 500,
     "intervalo_minutos": 5,
     "ofertas_por_rodada": 1,
     "rodando": True,
+    "indice_rodizio": 0,
+    "telegram_chat_id": "",
+    "pausar_sem_venda": False,
+    "pausar_sem_venda_dias": 7,
 }
 
 
-def carregar_config():
-    """Lê o config.json. Se faltar algo, usa o valor padrão."""
+def carregar_config(grupo):
+    """Lê a config de um grupo. Grupo novo usa a categoria dele."""
+    grupo = grupo_valido(grupo)
     config = dict(PADRAO)
+    config["categoria"] = GRUPOS[grupo]["categoria"]
     try:
-        with open(ARQUIVO_CONFIG, encoding="utf-8") as arquivo:
+        with open(arquivos_grupo(grupo)["config"], encoding="utf-8") as arquivo:
             dados = json.load(arquivo)
         if isinstance(dados, dict):
             for chave, valor in dados.items():
@@ -45,17 +97,40 @@ def carregar_config():
                     config[chave] = valor
     except (FileNotFoundError, json.JSONDecodeError):
         pass
+    for campo, padrao in (("vendas_minimas", 500), ("indice_rodizio", 0),
+                          ("desconto_minimo", 40), ("intervalo_minutos", 5),
+                          ("ofertas_por_rodada", 1),
+                          ("pausar_sem_venda_dias", 7)):
+        try:
+            config[campo] = int(config[campo])
+        except (TypeError, ValueError):
+            config[campo] = padrao
+    if config["vendas_minimas"] < 0:
+        config["vendas_minimas"] = 0
+    if config["indice_rodizio"] < 0:
+        config["indice_rodizio"] = 0
+    if config["ofertas_por_rodada"] < 1:
+        config["ofertas_por_rodada"] = 1
+    if config["intervalo_minutos"] < 1:
+        config["intervalo_minutos"] = 1
+    if config["pausar_sem_venda_dias"] < 1:
+        config["pausar_sem_venda_dias"] = 1
+    if config["pausar_sem_venda_dias"] > 90:
+        config["pausar_sem_venda_dias"] = 90
+    config["rodando"] = bool(config.get("rodando", True))
+    config["pausar_sem_venda"] = bool(config.get("pausar_sem_venda", False))
     return config
 
 
-def salvar_config(config):
-    """Salva o config.json."""
-    with open(ARQUIVO_CONFIG, "w", encoding="utf-8") as arquivo:
+def salvar_config(grupo, config):
+    """Salva a config de um grupo."""
+    with open(arquivos_grupo(grupo_valido(grupo))["config"], "w",
+              encoding="utf-8") as arquivo:
         json.dump(config, arquivo, ensure_ascii=False, indent=2)
 
 
 def carregar_lista(caminho):
-    """Lê uma lista de um arquivo .json. Se não existir, devolve lista vazia."""
+    """Lê uma lista de um arquivo .json. Se não existir, lista vazia."""
     try:
         with open(caminho, encoding="utf-8") as arquivo:
             dados = json.load(arquivo)
@@ -70,6 +145,129 @@ def salvar_lista(caminho, lista):
     """Salva uma lista num arquivo .json."""
     with open(caminho, "w", encoding="utf-8") as arquivo:
         json.dump(lista, arquivo, ensure_ascii=False, indent=2)
+
+
+def listas_grupo(grupo):
+    """Devolve (pendentes, aprovados, postados, pausados) de um grupo."""
+    arqs = arquivos_grupo(grupo)
+    return (carregar_lista(arqs["pendentes"]),
+            carregar_lista(arqs["aprovados"]),
+            carregar_lista(arqs["postados"]),
+            carregar_lista(arqs["pausados"]))
+
+
+def chave_oferta(oferta):
+    """Chave única da oferta (nome + link) para não repetir."""
+    nome = str(oferta.get("nome", "")).strip().lower()
+    link = str(oferta.get("link_afiliado", "")).strip()
+    return nome + "|" + link
+
+
+def migrar_fila_para_aprovados(grupo):
+    """Itens antigos da fila manual (fila.json) viram aprovados (só Casa)."""
+    if grupo != "casa":
+        return 0
+    arqs = arquivos_grupo(grupo)
+    fila = carregar_lista(arqs["fila"])
+    if not fila:
+        return 0
+    aprovados = carregar_lista(arqs["aprovados"])
+    chaves = {chave_oferta(item) for item in aprovados}
+    migrados = 0
+    for item in fila:
+        if not isinstance(item, dict) or not item.get("nome"):
+            continue
+        if chave_oferta(item) in chaves:
+            continue
+        item = dict(item)
+        item.setdefault("vezes_postado", 0)
+        item.setdefault("aprovado_em", time.time())
+        aprovados.append(item)
+        chaves.add(chave_oferta(item))
+        migrados += 1
+    salvar_lista(arqs["aprovados"], aprovados)
+    salvar_lista(arqs["fila"], [])
+    return migrados
+
+
+def confirmar_pendente(grupo, indice):
+    """Move um item de pendentes para aprovados. Devolve o nome ou None."""
+    arqs = arquivos_grupo(grupo)
+    pendentes = carregar_lista(arqs["pendentes"])
+    if not (0 <= indice < len(pendentes)):
+        return None
+    item = pendentes.pop(indice)
+    aprovados = carregar_lista(arqs["aprovados"])
+    if chave_oferta(item) not in {chave_oferta(a) for a in aprovados}:
+        item = dict(item)
+        item.setdefault("vezes_postado", 0)
+        item["aprovado_em"] = time.time()
+        aprovados.append(item)
+        salvar_lista(arqs["aprovados"], aprovados)
+    salvar_lista(arqs["pendentes"], pendentes)
+    return item.get("nome", "")
+
+
+def cancelar_pendente(grupo, indice):
+    """Apaga um item da lista de pendentes. Devolve o nome ou None."""
+    arqs = arquivos_grupo(grupo)
+    pendentes = carregar_lista(arqs["pendentes"])
+    if not (0 <= indice < len(pendentes)):
+        return None
+    item = pendentes.pop(indice)
+    salvar_lista(arqs["pendentes"], pendentes)
+    return item.get("nome", "")
+
+
+def remover_aprovado(grupo, indice):
+    """Tira um item de Em divulgação. Devolve o nome ou None."""
+    arqs = arquivos_grupo(grupo)
+    aprovados = carregar_lista(arqs["aprovados"])
+    if not (0 <= indice < len(aprovados)):
+        return None
+    item = aprovados.pop(indice)
+    salvar_lista(arqs["aprovados"], aprovados)
+    config = carregar_config(grupo)
+    if aprovados and config.get("indice_rodizio", 0) >= len(aprovados):
+        config["indice_rodizio"] = 0
+        salvar_config(grupo, config)
+    return item.get("nome", "")
+
+
+def reativar_pausado(grupo, indice):
+    """Volta um item pausado para Em divulgação. Devolve o nome ou None."""
+    arqs = arquivos_grupo(grupo)
+    pausados = carregar_lista(arqs["pausados"])
+    if not (0 <= indice < len(pausados)):
+        return None
+    item = pausados.pop(indice)
+    aprovados = carregar_lista(arqs["aprovados"])
+    item = dict(item)
+    item["aprovado_em"] = time.time()
+    aprovados.append(item)
+    salvar_lista(arqs["aprovados"], aprovados)
+    salvar_lista(arqs["pausados"], pausados)
+    return item.get("nome", "")
+
+
+def adicionar_pendente(grupo, item):
+    """Coloca um item manual em Para aprovar, sem duplicar. True/False."""
+    if not item.get("nome") or not item.get("link_afiliado"):
+        return False
+    arqs = arquivos_grupo(grupo)
+    pendentes = carregar_lista(arqs["pendentes"])
+    aprovados = carregar_lista(arqs["aprovados"])
+    pausados = carregar_lista(arqs["pausados"])
+    postados = set(carregar_lista(arqs["postados"]))
+    chaves = {chave_oferta(i) for i in pendentes}
+    chaves |= {chave_oferta(i) for i in aprovados}
+    chaves |= {chave_oferta(i) for i in pausados}
+    chaves |= postados
+    if chave_oferta(item) in chaves:
+        return False
+    pendentes.append(dict(item))
+    salvar_lista(arqs["pendentes"], pendentes)
+    return True
 
 
 def numero(texto, padrao):
@@ -93,16 +291,156 @@ def escapar(texto):
     return html.escape(str(texto), quote=True)
 
 
+def formatar_reais(valor):
+    """Formata número como R$ 1.234,56 (ou — se vazio)."""
+    try:
+        valor = float(valor)
+    except (TypeError, ValueError):
+        return "—"
+    texto = f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    return "R$ " + texto
+
+
 # ---------------------------------------------------------------------------
-# Buscar um produto só pelo link de afiliado da Shopee
+# API oficial de afiliados da Shopee (buscar produto pelo link)
 # ---------------------------------------------------------------------------
-# Como funciona: o link curto (s.shopee.com.br/...) redireciona para a
-# página do produto, que tem o código da loja (shopid) e do item (itemid)
-# no endereço. Com esses dois códigos, a gente tenta a API pública da
-# Shopee (api/v4/item/get). Se a Shopee bloquear essa API, tenta ler os
-# dados direto da página do produto (og:title, og:image, preço).
-# A Shopee às vezes bloqueia a leitura automática (erro 403). Nesse caso,
-# o painel avisa e a pessoa preenche os campos à mão — nada é inventado.
+# 1) segue o redirecionamento do link curto e tira shopid + itemid;
+# 2) chama productOfferV2(shopId, itemId) na API de afiliados.
+# Credenciais só no .env do PC. Sem elas, tenta o método antigo
+# (ler a página), que a Shopee bloqueia com 403 às vezes.
+
+SHOPEE_ENDPOINT = "https://open-api.affiliate.shopee.com.br/graphql"
+CATEGORIAS_SHOPEE = {100636: "Casa, Cozinha e Decoração"}
+
+
+def _carregar_env():
+    """Lê o .env da pasta do bot. Devolve (token, chat_id, app_id, secret)."""
+    valores = {"TELEGRAM_BOT_TOKEN": os.environ.get("TELEGRAM_BOT_TOKEN", "").strip(),
+               "TELEGRAM_CHAT_ID": os.environ.get("TELEGRAM_CHAT_ID", "").strip(),
+               "SHOPEE_APP_ID": os.environ.get("SHOPEE_APP_ID", "").strip(),
+               "SHOPEE_APP_SECRET": os.environ.get("SHOPEE_APP_SECRET", "").strip()}
+    try:
+        with open(os.path.join(PASTA, ".env"), encoding="utf-8") as arquivo:
+            for linha in arquivo:
+                linha = linha.strip()
+                if not linha or linha.startswith("#") or "=" not in linha:
+                    continue
+                chave, valor = linha.split("=", 1)
+                chave, valor = chave.strip(), valor.strip()
+                if chave in valores and not valores[chave]:
+                    valores[chave] = valor
+    except FileNotFoundError:
+        pass
+    return (valores["TELEGRAM_BOT_TOKEN"], valores["TELEGRAM_CHAT_ID"],
+            valores["SHOPEE_APP_ID"], valores["SHOPEE_APP_SECRET"])
+
+
+def _chamar_api_shopee(consulta, app_id, app_secret):
+    """Chama a API de afiliados (GraphQL assinado). Devolve data ou None."""
+    corpo = json.dumps({"query": consulta}, ensure_ascii=False, separators=(",", ":"))
+    for ordem in ("timestamp_primeiro", "signature_primeiro"):
+        agora = str(int(time.time()))
+        assinatura = hashlib.sha256(
+            (app_id + agora + corpo + app_secret).encode("utf-8")
+        ).hexdigest()
+        if ordem == "timestamp_primeiro":
+            cabecalho = f"SHA256 Credential={app_id}, Timestamp={agora}, Signature={assinatura}"
+        else:
+            cabecalho = f"SHA256 Credential={app_id}, Signature={assinatura}, Timestamp={agora}"
+        pedido = urllib.request.Request(
+            SHOPEE_ENDPOINT,
+            data=corpo.encode("utf-8"),
+            headers={"Content-Type": "application/json", "Authorization": cabecalho},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(pedido, timeout=30) as resposta:
+                dados = json.loads(resposta.read().decode("utf-8"))
+        except Exception as erro:
+            print(f"Erro ao falar com a API da Shopee: {erro}")
+            return None
+        erros = dados.get("errors")
+        if erros:
+            for erro in erros:
+                extensoes = erro.get("extensions") or {}
+                print(f"A Shopee respondeu com erro {extensoes.get('code', '?')}: {erro.get('message', '')}")
+            if ordem == "timestamp_primeiro" and any(
+                str((erro.get("extensions") or {}).get("code", "")) == "10020" for erro in erros
+            ):
+                continue
+            return None
+        return dados.get("data") or {}
+    return None
+
+
+def _buscar_produto_por_api(shopid, itemid):
+    """Busca UM produto na API de afiliados pelo shopId + itemId."""
+    _token, _chat, app_id, app_secret = _carregar_env()
+    if not app_id or not app_secret or app_id == "SEU_APP_ID_AQUI" or app_secret == "SEU_APP_SECRET_AQUI":
+        return None
+    consulta = (
+        "query { productOfferV2(shopId: "
+        f"{int(shopid)}, itemId: {int(itemid)}, page: 1, limit: 1) "
+        "{ nodes { itemId shopId productName imageUrl priceMin priceMax "
+        "priceDiscountRate productLink offerLink commissionRate "
+        "sales ratingStar productCatIds } "
+        "pageInfo { hasNextPage } } }"
+    )
+    dados = _chamar_api_shopee(consulta, app_id, app_secret)
+    if not dados:
+        return None
+    nos = (dados.get("productOfferV2") or {}).get("nodes") or []
+    if not nos:
+        return None
+    no = nos[0]
+    try:
+        if int(no.get("itemId") or 0) != int(itemid):
+            return None
+    except (TypeError, ValueError):
+        return None
+    nome = str(no.get("productName") or "").strip()
+    try:
+        preco_novo = float(no.get("priceMin") or 0)
+    except (TypeError, ValueError):
+        preco_novo = 0
+    if not nome or preco_novo <= 0:
+        return None
+    try:
+        desconto = float(no.get("priceDiscountRate") or 0)
+    except (TypeError, ValueError):
+        desconto = 0
+    preco_antigo = None
+    if 0 < desconto < 100:
+        preco_antigo = round(preco_novo / (1 - desconto / 100), 2)
+    try:
+        vendidos = int(no.get("sales") or 0)
+    except (TypeError, ValueError):
+        vendidos = 0
+    categoria = None
+    for codigo in no.get("productCatIds") or []:
+        if codigo in CATEGORIAS_SHOPEE:
+            categoria = CATEGORIAS_SHOPEE[codigo]
+            break
+    produto = {
+        "nome": nome,
+        "imagem": (no.get("imageUrl") or "").strip() or None,
+        "preco_novo": round(preco_novo, 2),
+        "preco_antigo": preco_antigo,
+        "desconto": round(desconto) if desconto else None,
+        "vendidos": vendidos,
+        "categoria": categoria,
+        "link_afiliado": (no.get("offerLink") or "").strip() or None,
+        "shopid": shopid,
+        "itemid": itemid,
+    }
+    try:
+        avaliacao = float(no.get("ratingStar") or 0)
+    except (TypeError, ValueError):
+        avaliacao = 0
+    if avaliacao > 0:
+        produto["avaliacao"] = round(avaliacao, 1)
+    return produto
+
 
 CABECALHOS_NAVEGADOR = {
     "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -124,8 +462,6 @@ def _baixar(url, cabecalhos=None, timeout=20):
 
 def _extrair_ids(url):
     """Tira shopid e itemid de um endereço da Shopee."""
-    # Formatos: /product/<shopid>/<itemid>, /<slug>/<shopid>/<itemid>,
-    # /i.<shopid>.<itemid> e ?shopid=...&itemid=...
     padroes = [
         r"/product/(\d+)/(\d+)",
         r"/i\.(\d+)\.(\d+)",
@@ -140,7 +476,7 @@ def _extrair_ids(url):
 
 
 def _preco_shopee(valor):
-    """A API da Shopee devolve o preço em centavos x 1000 (ex.: 3882352000)."""
+    """A API da Shopee devolve o preço em centavos x 1000."""
     try:
         preco = float(valor) / 100000
     except (TypeError, ValueError):
@@ -180,32 +516,31 @@ def _preco_do_texto(texto):
 def buscar_produto_shopee(link):
     """Busca os dados de um produto só pelo link de afiliado da Shopee.
 
-    Devolve um dicionário com nome, imagem, preco_novo, preco_antigo,
-    desconto, vendidos, categoria, link_afiliado, shopid e itemid.
-    Se não der para ler o produto, levanta ValueError com a mensagem
-    em português para mostrar no painel.
+    Devolve dict com nome, imagem, preco_novo, preco_antigo, desconto,
+    vendidos, categoria, link_afiliado, shopid e itemid.
+    Se não der para ler, levanta ValueError com mensagem em português.
     """
     link = (link or "").strip()
     if not link:
         raise ValueError("Cole o link de afiliado da Shopee.")
     if "shopee.com.br" not in link:
         raise ValueError("Esse link não parece ser da Shopee. Cole um link da Shopee (s.shopee.com.br ou shopee.com.br).")
-
-    # 1) Segue o redirecionamento do link curto até a página do produto.
     try:
         _corpo, url_final = _baixar(link)
     except urllib.error.HTTPError as erro:
         raise ValueError(f"A Shopee respondeu com erro {erro.code} ao abrir o link. Tente de novo ou preencha os campos à mão.")
     except Exception:
         raise ValueError("Não consegui abrir esse link. Confira se o link está certo e se a internet está funcionando, ou preencha os campos à mão.")
-
     shopid, itemid = _extrair_ids(url_final)
     if not shopid or not itemid:
         raise ValueError("Não consegui encontrar o produto nesse link. Confira se o link abre a página de um produto na Shopee, ou preencha os campos à mão.")
-
     url_produto = f"https://shopee.com.br/product/{shopid}/{itemid}"
-
-    # 2) Tenta a API pública da Shopee com os códigos do produto.
+    produto_api = _buscar_produto_por_api(shopid, itemid)
+    if produto_api:
+        if not produto_api.get("link_afiliado"):
+            produto_api["link_afiliado"] = link
+        return produto_api
+    # Reserva: API pública + página (a Shopee bloqueia com 403 às vezes).
     cabecalhos_api = dict(CABECALHOS_NAVEGADOR)
     cabecalhos_api.update({
         "Accept": "application/json, text/plain, */*",
@@ -247,20 +582,11 @@ def buscar_produto_shopee(link):
         if preco_antigo and preco_novo and preco_antigo > preco_novo:
             desconto = round((1 - preco_novo / preco_antigo) * 100)
         return {
-            "nome": nome,
-            "imagem": imagem,
-            "preco_novo": preco_novo,
-            "preco_antigo": preco_antigo,
-            "desconto": desconto,
-            "vendidos": vendidos,
-            "categoria": categoria,
-            "link_afiliado": link,
-            "shopid": shopid,
-            "itemid": itemid,
+            "nome": nome, "imagem": imagem, "preco_novo": preco_novo,
+            "preco_antigo": preco_antigo, "desconto": desconto,
+            "vendidos": vendidos, "categoria": categoria,
+            "link_afiliado": link, "shopid": shopid, "itemid": itemid,
         }
-
-    # 3) Se a API falhou (a Shopee bloqueia às vezes, erro 403), tenta
-    # ler os dados direto da página do produto.
     try:
         corpo, _ = _baixar(url_produto)
     except Exception:
@@ -279,244 +605,505 @@ def buscar_produto_shopee(link):
         if nome:
             nome = nome.replace(" | Shopee Brasil", "").replace(" | Shopee", "").strip()
             return {
-                "nome": nome,
-                "imagem": imagem,
-                "preco_novo": preco_novo,
-                "preco_antigo": None,
-                "desconto": None,
-                "vendidos": vendidos,
-                "categoria": None,
-                "link_afiliado": link,
-                "shopid": shopid,
-                "itemid": itemid,
+                "nome": nome, "imagem": imagem, "preco_novo": preco_novo,
+                "preco_antigo": None, "desconto": None, "vendidos": vendidos,
+                "categoria": None, "link_afiliado": link,
+                "shopid": shopid, "itemid": itemid,
             }
-
     raise ValueError(
-        "A Shopee bloqueou a leitura automática desse produto. "
-        "O link está certo, mas a Shopee não deixou o painel ler nome e preço. "
+        "A Shopee bloqueou a leitura automática desse produto e a API de "
+        "afiliados não devolveu ele — pode ser um produto sem oferta de "
+        "afiliado, ou o App ID/Secret não está no .env. "
         "Preencha os campos abaixo à mão — o nome, os preços e o link."
     )
 
 
-def pagina(mensagem=""):
-    """Monta a página do painel, com as configurações atuais."""
-    config = carregar_config()
-    fila = carregar_lista(ARQUIVO_FILA)
-    postados = carregar_lista(ARQUIVO_POSTADOS)
+# ---------------------------------------------------------------------------
+# Testar conexão com o grupo (Telegram) e Estatísticas
+# ---------------------------------------------------------------------------
 
-    rodando = bool(config.get("rodando", True))
-    status_texto = "🟢 Rodando" if rodando else "🔴 Parado"
-    status_classe = "ligado" if rodando else "desligado"
+def testar_conexao_telegram(grupo, chat_id):
+    """Salva o ID do grupo e manda uma mensagem de teste no Telegram.
 
-    # Lista da fila manual, com botão de remover em cada item.
-    if fila:
-        itens_html = ""
-        for i, item in enumerate(fila):
-            foto = ""
-            if item.get("imagem"):
-                foto = f'<img src="{escapar(item.get("imagem", ""))}" alt="">'
-            vendidos_txt = ""
-            if item.get("vendidos") is not None:
-                vendidos_txt = f" · {escapar(item.get('vendidos'))} vendidos"
-            itens_html += f"""
-            <li class="item-fila">
-              {foto}
-              <div>
-                <strong>{escapar(item.get("nome", ""))}</strong><br>
-                <span class="muted">De R$ {escapar(item.get("preco_antigo", ""))} por R$ {escapar(item.get("preco_novo", ""))} · {escapar(item.get("categoria", ""))}{vendidos_txt}</span>
-              </div>
-              <form method="post" action="/remover">
-                <input type="hidden" name="indice" value="{i}">
-                <button class="btn btn-remover" type="submit">Remover</button>
-              </form>
-            </li>"""
+    Devolve (ok, mensagem). Se o bot não for admin ou o ID estiver
+    errado, o Telegram responde com erro e a mensagem explica.
+    """
+    chat_id = (chat_id or "").strip()
+    if not chat_id:
+        return False, "Digite o ID do grupo (começa com -100...)."
+    if not chat_id.startswith("-"):
+        return False, "O ID do grupo começa com -100... Pegue ele com o @getmyid_bot dentro do grupo."
+    config = carregar_config(grupo)
+    config["telegram_chat_id"] = chat_id
+    salvar_config(grupo, config)
+    token, _chat_env, _app, _sec = _carregar_env()
+    if not token:
+        return False, "ID salvo, mas falta o token do bot no .env — não consegui mandar a mensagem de teste."
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    dados = urllib.parse.urlencode(
+        {"chat_id": chat_id,
+         "text": "✅ Teste do AureonBot! Se você está lendo isso, o bot está conectado a este grupo."}
+    ).encode("utf-8")
+    pedido = urllib.request.Request(url, data=dados)
+    try:
+        with urllib.request.urlopen(pedido, timeout=30) as resposta:
+            resultado = json.loads(resposta.read().decode("utf-8"))
+    except Exception as erro:
+        return False, f"ID salvo, mas não consegui mandar a mensagem: {erro}. Confira se o bot é administrador do grupo."
+    if resultado.get("ok"):
+        return True, "Conexão ok! A mensagem de teste chegou no grupo."
+    descricao = (resultado.get("description") or "erro do Telegram")
+    return False, f"ID salvo, mas o Telegram respondeu: {descricao}. Confira se o bot é administrador do grupo."
+
+
+def _bot_main():
+    """Importa o main.py (para as estatísticas). Devolve o módulo ou None."""
+    try:
+        if PASTA not in sys.path:
+            sys.path.insert(0, PASTA)
+        import main as bot
+        return bot
+    except Exception as erro:
+        print(f"Não consegui carregar o main.py: {erro}")
+        return None
+
+
+def buscar_estatisticas(dias=30, atualizar=False):
+    """Estatísticas reais via conversionReport (cache de 1h em arquivo).
+
+    Devolve (estatísticas, erro). Cliques sempre None: a API não
+    devolve cliques — nunca inventar número. Sem dados ou com erro,
+    devolve zeros/traços e o erro em português.
+    """
+    dias = max(1, min(int(dias or 30), 90))
+    caminho_cache = os.path.join(PASTA, f"estatisticas-{dias}d.json")
+    if not atualizar:
+        try:
+            with open(caminho_cache, encoding="utf-8") as arquivo:
+                cache = json.load(arquivo)
+            if time.time() - float(cache.get("quando", 0)) < 3600:
+                return cache.get("estatisticas") or {}, cache.get("erro")
+        except (FileNotFoundError, ValueError, KeyError, TypeError):
+            pass
+    bot = _bot_main()
+    if bot is None:
+        erro = "Não consegui carregar o main.py para buscar as estatísticas."
+        return {"pedidos": 0, "itens_vendidos": 0, "valor_pedidos": 0,
+                "comissao_estimada": 0, "novos_compradores": 0,
+                "pedidos_por_status": {}, "top5": [], "cliques": None}, erro
+    est, erro = bot.buscar_estatisticas(dias)
+    try:
+        with open(caminho_cache, "w", encoding="utf-8") as arquivo:
+            json.dump({"quando": time.time(), "estatisticas": est, "erro": erro},
+                      arquivo, ensure_ascii=False)
+    except OSError:
+        pass
+    return est, erro
+
+
+# ---------------------------------------------------------------------------
+# Página (HTML) — dashboard de tela cheia, minimalista
+# ---------------------------------------------------------------------------
+
+CSS = """
+* { box-sizing: border-box; }
+body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; background: #05080a; color: #f2f5f3; }
+a { color: #2fe6a7; text-decoration: none; }
+.sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: 240px; background: #0a0f0c; border-right: 1px solid #1c2420; padding: 20px 14px; overflow-y: auto; }
+.logo { font-size: 20px; font-weight: 800; margin: 4px 8px 20px; }
+.logo span { color: #2fe6a7; }
+.menu a { display: block; padding: 10px 12px; border-radius: 12px; color: #c9d4cd; margin-bottom: 4px; }
+.menu a.ativo { background: #0e2b1f; color: #2fe6a7; border: 1px solid #1d5c40; }
+.menu .secao { font-size: 11px; letter-spacing: 2px; color: #6b7a70; margin: 18px 8px 8px; }
+.main { margin-left: 240px; padding: 20px 28px 40px; min-height: 100vh; }
+.topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+.topo h1 { margin: 0; font-size: 26px; }
+.topo h1 span { color: #2fe6a7; }
+.pill { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; }
+.pill.on { background: #0e2b1f; color: #2fe6a7; border: 1px solid #1d5c40; }
+.pill.off { background: #2a1414; color: #f08a8a; border: 1px solid #5c1d1d; }
+.grade { display: grid; gap: 14px; }
+.g2 { grid-template-columns: repeat(2, 1fr); }
+.g4 { grid-template-columns: repeat(4, 1fr); }
+.gprod { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+.cartao { background: #101613; border: 1px solid #1c2420; border-radius: 18px; padding: 18px; }
+.cartao h2 { margin: 0 0 6px; font-size: 17px; }
+.cartao h3 { margin: 0 0 4px; font-size: 15px; }
+.num { font-size: 30px; font-weight: 800; }
+.muted { color: #8fa398; font-size: 14px; }
+label { display: block; font-weight: 700; margin: 12px 0 6px; font-size: 14px; }
+input, select { width: 100%; padding: 11px 12px; border: 1px solid #2a352e; border-radius: 12px; font-size: 15px; background: #0a0f0c; color: #f2f5f3; }
+input:focus { outline: none; border-color: #2fe6a7; }
+.btn { border: none; border-radius: 999px; padding: 11px 18px; font-size: 15px; font-weight: 700; cursor: pointer; background: #2fe6a7; color: #052018; }
+.btn.sec { background: transparent; color: #c9d4cd; border: 1px solid #2a352e; }
+.btn.perigo { background: transparent; color: #f08a8a; border: 1px solid #5c1d1d; }
+.btn.peq { padding: 6px 10px; font-size: 12px; }
+.btn.bloco { width: 100%; margin-top: 12px; }
+.aviso { background: #0e2b1f; color: #2fe6a7; border-radius: 14px; padding: 12px 14px; margin-bottom: 16px; font-weight: 700; }
+.erro { background: #2a1414; color: #f08a8a; border-radius: 14px; padding: 12px 14px; margin-bottom: 16px; font-weight: 700; }
+.prod { background: #101613; border: 1px solid #1c2420; border-radius: 18px; padding: 10px; overflow: hidden; }
+.prod img { width: 100%; height: 96px; object-fit: cover; border-radius: 12px; background: #0a0f0c; }
+.prod .nome { font-size: 13px; font-weight: 700; margin: 8px 0 4px; min-height: 34px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.prod .preco { font-size: 14px; white-space: nowrap; }
+.prod .preco b { color: #2fe6a7; }
+.prod .preco s { color: #8fa398; }
+.prod .info { font-size: 12px; color: #8fa398; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0 8px; }
+.prod form { display: inline; }
+.botoes { display: flex; gap: 6px; flex-wrap: wrap; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #1c2420; }
+th { color: #8fa398; font-size: 12px; letter-spacing: 1px; }
+.linha { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.check { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 14px; }
+.check input { width: auto; }
+@media (max-width: 900px) {
+  .sidebar { position: static; width: auto; border-right: none; border-bottom: 1px solid #1c2420; padding: 12px; }
+  .menu a { display: inline-block; margin: 2px; }
+  .main { margin-left: 0; padding: 16px; }
+  .g4 { grid-template-columns: repeat(2, 1fr); }
+  .gprod { grid-template-columns: repeat(2, 1fr); }
+}
+"""
+
+
+def _desconto(item):
+    try:
+        desconto = int(item.get("desconto") or 0)
+    except (TypeError, ValueError):
+        desconto = 0
+    if not desconto:
+        try:
+            antigo = float(item.get("preco_antigo") or 0)
+            novo = float(item.get("preco_novo") or 0)
+            if antigo > 0 and novo > 0:
+                desconto = round((1 - novo / antigo) * 100)
+        except (TypeError, ValueError):
+            pass
+    return desconto
+
+
+def _preco_txt(item):
+    try:
+        antigo = float(item.get("preco_antigo") or 0)
+    except (TypeError, ValueError):
+        antigo = 0
+    try:
+        novo = float(item.get("preco_novo") or 0)
+    except (TypeError, ValueError):
+        novo = 0
+    if antigo and antigo > novo:
+        return f"<s>{formatar_reais(antigo)}</s> <b>{formatar_reais(novo)}</b>"
+    if novo:
+        return f"<b>{formatar_reais(novo)}</b>"
+    return "—"
+
+
+def _info_txt(item):
+    partes = []
+    if item.get("vendidos") is not None:
+        partes.append(f"{item.get('vendidos')} vendidos")
+    if item.get("avaliacao"):
+        partes.append(f"⭐ {item.get('avaliacao')}")
+    desconto = _desconto(item)
+    if desconto:
+        partes.append(f"-{desconto}%")
+    if item.get("vezes_postado"):
+        partes.append(f"postado {item.get('vezes_postado')}x")
+    return " · ".join(partes)
+
+
+def _cartao_produto(item, grupo, indice, aba):
+    """Cartão compacto de um produto (foto pequena, 2 linhas de nome)."""
+    foto = ""
+    if item.get("imagem"):
+        foto = f'<img src="{escapar(item.get("imagem", ""))}" alt="">'
+    if aba == "aprovar":
+        botoes = f"""
+          <div class="botoes">
+            <form method="post" action="/confirmar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar('/' + '?tela=grupo&grupo=' + grupo)}"><button class="btn peq" type="submit">Confirmar</button></form>
+            <form method="post" action="/cancelar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar('/' + '?tela=grupo&grupo=' + grupo)}"><button class="btn sec peq" type="submit">Cancelar</button></form>
+          </div>"""
     else:
-        itens_html = '<p class="muted">Nenhum item na fila. Adicione um item no formulário abaixo.</p>'
+        botoes = f"""
+          <div class="botoes">
+            <form method="post" action="/remover_aprovado"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar('/' + '?tela=grupo&grupo=' + grupo)}"><button class="btn perigo peq" type="submit">Remover</button></form>
+          </div>"""
+    return f"""
+      <div class="prod">
+        {foto}
+        <div class="nome">{escapar(item.get("nome", ""))}</div>
+        <div class="preco">{_preco_txt(item)}</div>
+        <div class="info">{escapar(_info_txt(item))}</div>
+        {botoes}
+      </div>"""
 
-    aviso = ""
-    if mensagem:
-        aviso = f'<div class="aviso">✅ {escapar(mensagem)}</div>'
 
-    botao_rodando = ""
-    if rodando:
-        botao_rodando = """
-        <form method="post" action="/desligar">
-          <button class="btn btn-parar btn-grande" type="submit">⏸️ Parar o bot</button>
-        </form>"""
+def _grade_produtos(itens, grupo, aba, vazio):
+    if not itens:
+        return f'<p class="muted">{vazio}</p>'
+    cards = "".join(_cartao_produto(item, grupo, i, aba)
+                    for i, item in enumerate(itens))
+    return f'<div class="grade gprod">{cards}</div>'
+
+
+def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
+           estatisticas=None, erro_est=None):
+    """Monta a página inteira do painel."""
+    grupo = grupo_valido(grupo)
+    tela = tela or "inicio"
+    for g in GRUPOS:
+        migrar_fila_para_aprovados(g)
+    # Resumo de todos os grupos (para a tela inicial).
+    resumo = {}
+    total_pend = total_aprov = total_post = rodando_n = 0
+    for g in GRUPOS:
+        cfg = carregar_config(g)
+        pend, aprov, post, _paus = listas_grupo(g)
+        resumo[g] = {"config": cfg, "pendentes": len(pend),
+                     "aprovados": len(aprov), "postados": len(post)}
+        total_pend += len(pend)
+        total_aprov += len(aprov)
+        total_post += len(post)
+        if cfg.get("rodando"):
+            rodando_n += 1
+
+    def item_menu(t, rotulo, href):
+        classe = "ativo" if tela == t else ""
+        return f'<a class="{classe}" href="{href}">{rotulo}</a>'
+
+    menu_grupos = "".join(
+        f'<a class="{"ativo" if tela == "grupo" and grupo == g else ""}" '
+        f'href="/?tela=grupo&grupo={g}">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</a>'
+        for g in GRUPOS)
+    sidebar = f"""
+    <div class="sidebar">
+      <div class="logo">🤖 Aureon<span>Bot</span></div>
+      <div class="menu">
+        <div class="secao">MENU</div>
+        {item_menu("inicio", "🏠 Início", "/?tela=inicio")}
+        <div class="secao">GRUPOS</div>
+        {menu_grupos}
+        <div class="secao">ACOMPANHAR</div>
+        {item_menu("aprovar", "⏳ Para aprovar", "/?tela=aprovar")}
+        {item_menu("divulgacao", "📣 Em divulgação", "/?tela=divulgacao")}
+        {item_menu("estatisticas", "📊 Estatísticas", "/?tela=estatisticas")}
+        <div class="secao">CONFIGURAR</div>
+        {item_menu("config", "⚙️ Configurações", "/?tela=config")}
+      </div>
+    </div>"""
+
+    aviso = f'<div class="aviso">{escapar(mensagem)}</div>' if mensagem else ""
+    aviso_erro = f'<div class="erro">{escapar(erro)}</div>' if erro else ""
+
+    if tela == "inicio":
+        titulo = "Início"
+        cartoes_grupos = ""
+        for g in GRUPOS:
+            r = resumo[g]
+            status = "Rodando" if r["config"].get("rodando") else "Parado"
+            classe = "on" if r["config"].get("rodando") else "off"
+            cartoes_grupos += f"""
+            <div class="cartao">
+              <h2>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</h2>
+              <p class="muted">{r["pendentes"]} para aprovar · {r["aprovados"]} em divulgação</p>
+              <div class="linha"><span class="pill {classe}">{status}</span>
+              <a href="/?tela=grupo&grupo={g}"><button class="btn peq" type="button">Abrir</button></a></div>
+            </div>"""
+        # Últimos envios: aprovados com mais postagens, de todos os grupos.
+        recentes = []
+        for g in GRUPOS:
+            _p, aprov, _post, _paus = listas_grupo(g)
+            for item in aprov:
+                recentes.append((int(item.get("vezes_postado") or 0), g, item))
+        recentes.sort(key=lambda x: -x[0])
+        if recentes:
+            linhas = "".join(
+                f'<tr><td>{escapar(item.get("nome", ""))}</td>'
+                f'<td>{GRUPOS[g]["nome"]}</td><td>{vezes}x</td></tr>'
+                for vezes, g, item in recentes[:6])
+            ultimos = f'<div class="cartao"><h2>Últimos envios</h2><table><tr><th>Produto</th><th>Grupo</th><th>Postado</th></tr>{linhas}</table></div>'
+        else:
+            ultimos = '<div class="cartao"><h2>Últimos envios</h2><p class="muted">Nada enviado ainda.</p></div>'
+        conteudo = f"""
+        <div class="grade g4">
+          <div class="cartao"><div class="num">{total_pend}</div><div class="muted">para aprovar</div></div>
+          <div class="cartao"><div class="num">{total_aprov}</div><div class="muted">em divulgação</div></div>
+          <div class="cartao"><div class="num">{total_post}</div><div class="muted">já postados</div></div>
+          <div class="cartao"><div class="num">{rodando_n}/4</div><div class="muted">bots rodando</div></div>
+        </div>
+        <h2 style="margin: 24px 0 12px;">Meus grupos</h2>
+        <div class="grade g4">{cartoes_grupos}</div>
+        <div style="margin-top: 16px;">{ultimos}</div>"""
+
+    elif tela == "grupo":
+        config = carregar_config(grupo)
+        pend, aprov, post, paus = listas_grupo(grupo)
+        titulo = f"{GRUPOS[grupo]['icone']} {GRUPOS[grupo]['nome']}"
+        rodando = bool(config.get("rodando", True))
+        status = f'<span class="pill {"on" if rodando else "off"}">{"Rodando" if rodando else "Parado"}</span>'
+        botao = (f'<form method="post" action="/desligar" style="display:inline;"><input type="hidden" name="grupo" value="{grupo}"><button class="btn sec" type="submit">Parar</button></form>'
+                 if rodando else
+                 f'<form method="post" action="/ligar" style="display:inline;"><input type="hidden" name="grupo" value="{grupo}"><button class="btn" type="submit">Começar a rodar</button></form>')
+        pausados_html = ""
+        if paus:
+            linhas = "".join(
+                f'<tr><td>{escapar(item.get("nome", ""))}</td>'
+                f'<td><form method="post" action="/reativar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{i}"><input type="hidden" name="voltar" value="{escapar("/?tela=grupo&grupo=" + grupo)}"><button class="btn peq" type="submit">Voltar a divulgar</button></form></td></tr>'
+                for i, item in enumerate(paus))
+            pausados_html = f'<div class="cartao"><h2>Pausados ({len(paus)})</h2><table><tr><th>Produto</th><th></th></tr>{linhas}</table></div>'
+        conteudo = f"""
+        <div class="cartao">
+          <div class="linha"><div><h2>Status</h2>{status}</div>{botao}</div>
+          <p class="muted">{len(pend)} para aprovar · {len(aprov)} em divulgação · {len(post)} já postados · {config.get("intervalo_minutos", 5)} min entre mensagens</p>
+          <form method="post" action="/buscar"><input type="hidden" name="grupo" value="{grupo}"><button class="btn bloco" type="submit">🔍 Buscar novas ofertas</button></form>
+          <form method="post" action="/limpar_postados" onsubmit="return confirm('Limpar o histórico de já postados? O bot pode postar os mesmos itens de novo.')"><input type="hidden" name="grupo" value="{grupo}"><button class="btn sec bloco" type="submit">Limpar histórico de já postados</button></form>
+        </div>
+        <div class="grade g2" style="margin-top: 14px;">
+          <div class="cartao">
+            <h2>Configurações</h2>
+            <form method="post" action="/salvar"><input type="hidden" name="grupo" value="{grupo}">
+              <label>Categoria</label><input name="categoria" value="{escapar(config.get("categoria", ""))}">
+              <label>Desconto mínimo (%)</label><input name="desconto_minimo" type="number" min="1" max="90" value="{escapar(config.get("desconto_minimo", 40))}">
+              <label>Vendas mínimas</label><input name="vendas_minimas" type="number" min="0" value="{escapar(config.get("vendas_minimas", 500))}">
+              <label>Tempo entre mensagens (min)</label><input name="intervalo_minutos" type="number" min="1" max="1440" value="{escapar(config.get("intervalo_minutos", 5))}">
+              <label>Ofertas por rodada</label><input name="ofertas_por_rodada" type="number" min="1" max="20" value="{escapar(config.get("ofertas_por_rodada", 1))}">
+              <label class="check"><input type="checkbox" name="pausar_sem_venda" value="1" {"checked" if config.get("pausar_sem_venda") else ""}> Pausar item sem venda</label>
+              <label>Sem venda em (dias)</label><input name="pausar_sem_venda_dias" type="number" min="1" max="90" value="{escapar(config.get("pausar_sem_venda_dias", 7))}">
+              <small class="muted">Desligado por padrão. Quando ligado, o bot pausa sozinho o item aprovado há mais dias que esse prazo e sem venda no período.</small>
+              <button class="btn bloco" type="submit">Salvar</button>
+            </form>
+          </div>
+          <div class="cartao">
+            <h2>Colar link do produto</h2>
+            <p class="muted">Cole só o link e o painel busca foto, preço, desconto e vendidos.</p>
+            <label>Link de afiliado</label>
+            <input id="link_busca" placeholder="https://s.shopee.com.br/..." autocomplete="off">
+            <button class="btn bloco" type="button" onclick="buscarProduto()">Buscar produto</button>
+            <div id="resultado_busca"></div>
+            <form method="post" action="/adicionar"><input type="hidden" name="grupo" value="{grupo}">
+              <label>Nome do produto</label><input id="nome" name="nome" placeholder="Ex.: Air Fryer 4L" required>
+              <label>Preço antigo (R$)</label><input id="preco_antigo" name="preco_antigo" placeholder="499,90" required>
+              <label>Preço novo (R$)</label><input id="preco_novo" name="preco_novo" placeholder="279,90" required>
+              <label>Link de afiliado</label><input id="link_afiliado" name="link_afiliado" placeholder="Cole o link da Shopee aqui" required>
+              <label>Categoria</label><input id="categoria_item" name="categoria_item" value="{escapar(config.get("categoria", ""))}">
+              <input type="hidden" id="vendidos" name="vendidos" value="">
+              <input type="hidden" id="imagem" name="imagem" value="">
+              <button class="btn bloco" type="submit">Adicionar para aprovar</button>
+            </form>
+          </div>
+        </div>
+        <div class="cartao" style="margin-top: 14px;">
+          <h2>Conectar ao grupo no Telegram</h2>
+          <p class="muted">Coloque o @AureonBot como administrador do grupo e informe o ID do grupo (pega com o @getmyid_bot dentro do grupo).</p>
+          <form method="post" action="/testar-conexao"><input type="hidden" name="grupo" value="{grupo}">
+            <label>ID do grupo</label><input name="telegram_chat_id" placeholder="-100..." value="{escapar(config.get("telegram_chat_id", ""))}">
+            <button class="btn bloco" type="submit">Testar conexão</button>
+          </form>
+        </div>
+        <h2 style="margin: 24px 0 12px;">Para aprovar ({len(pend)})</h2>
+        {_grade_produtos(pend, grupo, "aprovar", "Nenhum item para aprovar. Clique em Buscar novas ofertas ou cole um link.")}
+        <h2 style="margin: 24px 0 12px;">Em divulgação ({len(aprov)})</h2>
+        {_grade_produtos(aprov, grupo, "divulgacao", "Nenhum item em divulgação. Confirme itens em Para aprovar.")}
+        <div style="margin-top: 14px;">{pausados_html}</div>"""
+
+    elif tela in ("aprovar", "divulgacao"):
+        titulo = "Para aprovar" if tela == "aprovar" else "Em divulgação"
+        aba = "aprovar" if tela == "aprovar" else "divulgacao"
+        secoes = ""
+        for g in GRUPOS:
+            pend, aprov, _post, _paus = listas_grupo(g)
+            itens = pend if tela == "aprovar" else aprov
+            secoes += f'<h2 style="margin: 24px 0 12px;">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]} ({len(itens)})</h2>'
+            secoes += _grade_produtos(itens, g, aba, "Nenhum item aqui.")
+        conteudo = secoes
+
+    elif tela == "estatisticas":
+        titulo = "Estatísticas"
+        if estatisticas is None:
+            estatisticas, erro_est = buscar_estatisticas(periodo)
+        periodos = "".join(
+            f'<a href="/?tela=estatisticas&periodo={d}"><button class="btn {"peq" if d != periodo else "peq"}" type="button" style="{"background:#2fe6a7;color:#052018;" if d == periodo else ""}">{rotulo}</button></a>'
+            for d, rotulo in ((1, "Hoje"), (7, "7 dias"), (30, "30 dias"), (90, "90 dias")))
+        cliques = estatisticas.get("cliques")
+        cliques_txt = "—" if cliques is None else str(cliques)
+        top5 = estatisticas.get("top5") or []
+        if top5:
+            linhas = "".join(
+                f'<tr><td>{escapar(p.get("nome", ""))}</td><td>{p.get("vendidos", 0)}</td>'
+                f'<td>{formatar_reais(p.get("comissao", 0))}</td><td>—</td></tr>'
+                for p in top5)
+        else:
+            linhas = "".join('<tr><td>—</td><td>—</td><td>—</td><td>—</td></tr>' for _ in range(5))
+        aviso_est = f'<div class="erro">{escapar(erro_est)}</div>' if erro_est else ""
+        conteudo = f"""
+        {aviso_est}
+        <div class="linha" style="margin-bottom: 14px;"><div class="linha">{periodos}</div>
+        <a href="/?tela=estatisticas&periodo={periodo}&atualizar=1"><button class="btn sec peq" type="button">Atualizar</button></a></div>
+        <p class="muted">Valores estimados. A Shopee atualiza 1x por dia, com até 24h de atraso.</p>
+        <div class="grade g4">
+          <div class="cartao"><div class="muted">Cliques</div><div class="num">{cliques_txt}</div><div class="muted">não disponível pela API</div></div>
+          <div class="cartao"><div class="muted">Pedido</div><div class="num">{estatisticas.get("pedidos", 0)}</div></div>
+          <div class="cartao"><div class="muted">Comissão est. (R$)</div><div class="num">{formatar_reais(estatisticas.get("comissao_estimada", 0))}</div></div>
+          <div class="cartao"><div class="muted">Itens vendidos</div><div class="num">{estatisticas.get("itens_vendidos", 0)}</div></div>
+          <div class="cartao"><div class="muted">Valor do pedido (R$)</div><div class="num">{formatar_reais(estatisticas.get("valor_pedidos", 0))}</div></div>
+          <div class="cartao"><div class="muted">Novos compradores</div><div class="num">{estatisticas.get("novos_compradores", 0)}</div></div>
+        </div>
+        <div class="cartao" style="margin-top: 14px;"><h2>Detalhes de cliques</h2><p class="muted">Cliques por origem não estão disponíveis pela API da Shopee.</p></div>
+        <div class="cartao" style="margin-top: 14px;"><h2>Meus Top 5 produtos</h2>
+        <table><tr><th>Produto</th><th>Itens vendidos</th><th>Comissão est. (R$)</th><th>Ação</th></tr>{linhas}</table></div>"""
+
+    elif tela == "config":
+        titulo = "Configurações"
+        linhas = "".join(
+            f'<div class="cartao"><h2>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</h2>'
+            f'<p class="muted">{GRUPOS[g]["categoria"]} · {carregar_config(g).get("desconto_minimo", 40)}% · '
+            f'{carregar_config(g).get("vendas_minimas", 500)} vendidos · {carregar_config(g).get("intervalo_minutos", 5)} min</p>'
+            f'<a href="/?tela=grupo&grupo={g}"><button class="btn peq" type="button">Abrir configurações</button></a></div>'
+            for g in GRUPOS)
+        conteudo = f'<div class="grade g4">{linhas}</div><p class="muted" style="margin-top:14px;">Cada grupo tem suas próprias configurações. Para o bot publicar sozinho, crie uma tarefa no Agendador de Tarefas do Windows por grupo: <b>py main.py --grupo {escapar("casa")}</b> — troque o grupo em cada tarefa.</p>'
+
     else:
-        botao_rodando = """
-        <form method="post" action="/ligar">
-          <button class="btn btn-ligar btn-grande" type="submit">▶️ Começar a rodar</button>
-        </form>"""
+        titulo = "Início"
+        conteudo = '<p class="muted">Tela não encontrada.</p>'
 
+    config_atual = carregar_config(grupo)
+    status_geral = "Rodando" if config_atual.get("rodando") else "Parado"
     return f"""<!DOCTYPE html>
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Painel do Aureon Bot</title>
-<style>
-  * {{ box-sizing: border-box; }}
-  body {{ margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; background: #f2f4f8; color: #1f2937; }}
-  .topo {{ background: linear-gradient(135deg, #ff6a00, #ee4d2d); color: white; padding: 28px 20px; text-align: center; border-radius: 0 0 24px 24px; }}
-  .topo h1 {{ margin: 0; font-size: 28px; }}
-  .topo p {{ margin: 8px 0 0; opacity: 0.95; }}
-  .caixa {{ max-width: 720px; margin: 20px auto; padding: 0 16px 32px; }}
-  .cartao {{ background: white; border-radius: 20px; padding: 22px; margin-bottom: 18px; box-shadow: 0 4px 16px rgba(0,0,0,0.06); }}
-  .cartao h2 {{ margin-top: 0; font-size: 20px; }}
-  .status {{ display: inline-block; padding: 8px 16px; border-radius: 999px; font-weight: bold; }}
-  .status.ligado {{ background: #dcfce7; color: #166534; }}
-  .status.desligado {{ background: #fee2e2; color: #991b1b; }}
-  .linha {{ display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; }}
-  label {{ display: block; font-weight: bold; margin: 14px 0 6px; }}
-  input, select {{ width: 100%; padding: 12px 14px; border: 2px solid #e5e7eb; border-radius: 14px; font-size: 16px; background: #f9fafb; }}
-  input:focus {{ outline: none; border-color: #ff6a00; background: white; }}
-  .btn {{ border: none; border-radius: 999px; padding: 12px 20px; font-size: 16px; font-weight: bold; cursor: pointer; }}
-  .btn-grande {{ width: 100%; padding: 16px; font-size: 18px; }}
-  .btn-ligar {{ background: #16a34a; color: white; }}
-  .btn-parar {{ background: #dc2626; color: white; }}
-  .btn-salvar {{ background: #ff6a00; color: white; width: 100%; padding: 14px; margin-top: 18px; }}
-  .btn-adicionar {{ background: #2563eb; color: white; width: 100%; padding: 14px; margin-top: 18px; }}
-  .btn-remover {{ background: #fee2e2; color: #991b1b; padding: 8px 14px; font-size: 14px; }}
-  .btn-limpar {{ background: #f3f4f6; color: #374151; padding: 10px 16px; font-size: 14px; }}
-  .aviso {{ background: #dcfce7; color: #166534; border-radius: 14px; padding: 14px; margin-bottom: 18px; font-weight: bold; text-align: center; }}
-  .muted {{ color: #6b7280; }}
-  .aviso-erro {{ background: #fee2e2; color: #991b1b; border-radius: 14px; padding: 14px; margin-bottom: 18px; font-weight: bold; text-align: center; }}
-  .previa {{ display: flex; gap: 14px; background: #f9fafb; border-radius: 16px; padding: 14px; margin-top: 14px; align-items: flex-start; }}
-  .previa img {{ width: 110px; height: 110px; object-fit: cover; border-radius: 14px; background: #e5e7eb; }}
-  .previa .preco {{ font-size: 20px; font-weight: bold; color: #16a34a; }}
-  .previa .preco-antigo {{ text-decoration: line-through; color: #6b7280; }}
-  .alerta {{ background: #fef3c7; color: #92400e; border-radius: 14px; padding: 12px 14px; margin-top: 10px; }}
-  .btn-buscar {{ background: #7c3aed; color: white; width: 100%; padding: 14px; margin-top: 12px; }}
-  .item-fila img {{ width: 48px; height: 48px; object-fit: cover; border-radius: 12px; }}
-  .item-fila {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #f9fafb; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; list-style: none; }}
-  ul.fila {{ padding: 0; margin: 0; }}
-  .numeros {{ display: flex; gap: 12px; flex-wrap: wrap; }}
-  .numero {{ flex: 1; min-width: 140px; background: #f9fafb; border-radius: 16px; padding: 14px; text-align: center; }}
-  .numero strong {{ font-size: 26px; display: block; }}
-  small {{ color: #6b7280; }}
-</style>
+<title>AureonBot — {escapar(titulo)}</title>
+<style>{CSS}</style>
 </head>
 <body>
-  <div class="topo">
-    <h1>🤖 Painel do Aureon Bot</h1>
-    <p>Controle o bot sem mexer no código</p>
-  </div>
-  <div class="caixa">
-    {aviso}
-
-    <div class="cartao">
-      <h2>Status</h2>
-      <div class="linha">
-        <span class="status {status_classe}">{status_texto}</span>
-        {botao_rodando}
-      </div>
-      <div class="numeros" style="margin-top: 16px;">
-        <div class="numero"><strong>{len(fila)}</strong> na fila manual</div>
-        <div class="numero"><strong>{len(postados)}</strong> já postados</div>
-        <div class="numero"><strong>{escapar(config.get("intervalo_minutos", 5))} min</strong> entre mensagens</div>
-      </div>
-      <p class="muted">Parado = o bot não publica nada nas rodadas automáticas. O teste no computador continua funcionando.</p>
-      <form method="post" action="/limpar_postados" onsubmit="return confirm('Limpar o histórico de já postados? O bot pode postar os mesmos itens de novo.')">
-        <button class="btn btn-limpar" type="submit">Limpar histórico de já postados</button>
-      </form>
-    </div>
-
-    <div class="cartao">
-      <h2>⚙️ Configurações</h2>
-      <form method="post" action="/salvar">
-        <label for="categoria">Categoria</label>
-        <input id="categoria" name="categoria" value="{escapar(config.get("categoria", ""))}">
-
-        <label for="desconto_minimo">Desconto mínimo (%)</label>
-        <input id="desconto_minimo" name="desconto_minimo" type="number" min="1" max="90" value="{escapar(config.get("desconto_minimo", 40))}">
-
-        <label for="intervalo_minutos">Tempo entre uma mensagem e outra (minutos)</label>
-        <input id="intervalo_minutos" name="intervalo_minutos" type="number" min="1" max="1440" value="{escapar(config.get("intervalo_minutos", 5))}">
-        <small>Exemplo: 5 = 1 oferta a cada 5 minutos. Use esse mesmo número no Agendador de Tarefas do Windows.</small>
-
-        <label for="ofertas_por_rodada">Ofertas por rodada</label>
-        <input id="ofertas_por_rodada" name="ofertas_por_rodada" type="number" min="1" max="20" value="{escapar(config.get("ofertas_por_rodada", 1))}">
-        <small>Quantas ofertas o bot publica cada vez que roda. Com 1 por rodada e 5 minutos, são 12 por hora.</small>
-
-        <button class="btn btn-salvar" type="submit">💾 Salvar configurações</button>
-      </form>
-    </div>
-
-    <div class="cartao">
-      <h2>➕ Adicionar item manualmente</h2>
-      <p class="muted">Cole só o link de afiliado e o painel busca o produto sozinho. Se não der para buscar, preencha os campos abaixo à mão.</p>
-
-      <label for="link_busca">🔗 Colar link de afiliado</label>
-      <input id="link_busca" placeholder="Ex.: https://s.shopee.com.br/..." autocomplete="off">
-      <button class="btn btn-buscar" type="button" onclick="buscarProduto()">🔍 Buscar produto</button>
-      <div id="resultado_busca"></div>
-
-      <form method="post" action="/adicionar">
-        <label for="nome">Nome do produto</label>
-        <input id="nome" name="nome" placeholder="Ex.: Air Fryer 4L" required>
-
-        <label for="preco_antigo">Preço antigo (R$)</label>
-        <input id="preco_antigo" name="preco_antigo" placeholder="Ex.: 499,90" required>
-
-        <label for="preco_novo">Preço novo (R$)</label>
-        <input id="preco_novo" name="preco_novo" placeholder="Ex.: 279,90" required>
-
-        <label for="link_afiliado">Link de afiliado</label>
-        <input id="link_afiliado" name="link_afiliado" placeholder="Cole o link da Shopee aqui" required>
-
-        <label for="categoria_item">Categoria</label>
-        <input id="categoria_item" name="categoria_item" value="{escapar(config.get("categoria", ""))}">
-
-        <input type="hidden" id="vendidos" name="vendidos" value="">
-        <input type="hidden" id="imagem" name="imagem" value="">
-
-        <button class="btn btn-adicionar" type="submit">➕ Adicionar na fila</button>
-      </form>
-    </div>
-
-    <div class="cartao">
-      <h2>📋 Fila manual ({len(fila)} itens)</h2>
-      <ul class="fila">{itens_html}</ul>
-    </div>
-
-    <p class="muted" style="text-align: center;">Para rodar sozinho a cada 5 minutos, use o Agendador de Tarefas do Windows com o comando <strong>py main.py</strong> na pasta do bot. Veja o README.md.</p>
-  </div>
+{sidebar}
+<div class="main">
+  <div class="topo"><h1>{escapar(titulo)}</h1><span class="pill {"on" if config_atual.get("rodando") else "off"}">{status_geral}</span></div>
+  {aviso}{aviso_erro}
+  {conteudo}
+</div>
 <script>
-  var CATEGORIA_BOT = {json.dumps(config.get("categoria", ""), ensure_ascii=False)};
-  var DESCONTO_MINIMO = {int(config.get("desconto_minimo", 40))};
-
+  var CATEGORIA_BOT = {json.dumps(config_atual.get("categoria", ""), ensure_ascii=False)};
+  var DESCONTO_MINIMO = {int(config_atual.get("desconto_minimo", 40))};
   function formatarPreco(valor) {{
     if (valor === null || valor === undefined || valor === "") return "";
     return Number(valor).toFixed(2).replace(".", ",");
   }}
-
   function textoSeguro(texto) {{
     var div = document.createElement("div");
     div.textContent = texto || "";
     return div.innerHTML;
   }}
-
   async function buscarProduto() {{
     var link = document.getElementById("link_busca").value.trim();
     var caixa = document.getElementById("resultado_busca");
-    if (!link) {{
-      caixa.innerHTML = '<div class="aviso-erro">Cole o link de afiliado primeiro.</div>';
-      return;
-    }}
-    caixa.innerHTML = '<p class="muted">🔍 Buscando o produto na Shopee...</p>';
+    if (!link) {{ caixa.innerHTML = '<div class="erro">Cole o link de afiliado primeiro.</div>'; return; }}
+    caixa.innerHTML = '<p class="muted">Buscando o produto na Shopee...</p>';
     try {{
-      var resposta = await fetch("/buscar-produto", {{
-        method: "POST",
-        headers: {{ "Content-Type": "application/json" }},
-        body: JSON.stringify({{ link: link }})
-      }});
+      var resposta = await fetch("/buscar-produto", {{ method: "POST", headers: {{ "Content-Type": "application/json" }}, body: JSON.stringify({{ link: link }}) }});
       var dados = await resposta.json();
-      if (!dados.ok) {{
-        caixa.innerHTML = '<div class="aviso-erro">' + textoSeguro(dados.erro || "Não consegui buscar esse produto.") + '</div>';
-        return;
-      }}
-      // Preenche os campos para a pessoa conferir e corrigir, se precisar.
+      if (!dados.ok) {{ caixa.innerHTML = '<div class="erro">' + textoSeguro(dados.erro || "Não consegui buscar esse produto.") + '</div>'; return; }}
       document.getElementById("nome").value = dados.nome || "";
       document.getElementById("preco_novo").value = formatarPreco(dados.preco_novo);
       document.getElementById("preco_antigo").value = formatarPreco(dados.preco_antigo !== null && dados.preco_antigo !== undefined ? dados.preco_antigo : dados.preco_novo);
@@ -524,32 +1111,24 @@ def pagina(mensagem=""):
       if (dados.categoria) document.getElementById("categoria_item").value = dados.categoria;
       document.getElementById("vendidos").value = (dados.vendidos !== null && dados.vendidos !== undefined) ? dados.vendidos : "";
       document.getElementById("imagem").value = dados.imagem || "";
-
-      var htmlPrevia = '<div class="previa">';
-      if (dados.imagem) htmlPrevia += '<img src="' + textoSeguro(dados.imagem) + '" alt="Foto do produto">';
-      htmlPrevia += '<div><strong>' + textoSeguro(dados.nome) + '</strong><br>';
-      if (dados.preco_antigo) htmlPrevia += '<span class="preco-antigo">De R$ ' + formatarPreco(dados.preco_antigo) + '</span> ';
-      if (dados.preco_novo) htmlPrevia += '<span class="preco">R$ ' + formatarPreco(dados.preco_novo) + '</span><br>';
-      if (dados.desconto !== null && dados.desconto !== undefined) htmlPrevia += '📉 Desconto: ' + dados.desconto + '% OFF<br>';
-      if (dados.vendidos !== null && dados.vendidos !== undefined) htmlPrevia += '📦 Vendidos: ' + dados.vendidos + '<br>';
-      if (dados.categoria) htmlPrevia += '🏷️ Categoria: ' + textoSeguro(dados.categoria) + '<br>';
-      htmlPrevia += '<small>Confira os dados e corrija no formulário, se precisar.</small></div></div>';
-
-      if (dados.categoria && CATEGORIA_BOT && dados.categoria.indexOf(CATEGORIA_BOT) === -1 && CATEGORIA_BOT.indexOf(dados.categoria) === -1) {{
-        htmlPrevia += '<div class="alerta">⚠️ Este produto é da categoria <strong>' + textoSeguro(dados.categoria) + '</strong>, diferente da categoria do bot (<strong>' + textoSeguro(CATEGORIA_BOT) + '</strong>). Ele não vai passar no filtro, a menos que você mude a categoria no formulário acima ou nas configurações do bot.</div>';
-      }}
-      if (dados.desconto === null || dados.desconto === undefined || dados.desconto === 0) {{
-        htmlPrevia += '<div class="alerta">⚠️ Não encontrei preço antigo nem desconto para este produto. O desconto vai ficar 0% e ele não vai passar no filtro de ' + DESCONTO_MINIMO + '%. Se o produto tem desconto, preencha o preço antigo à mão no formulário.</div>';
-      }}
+      var htmlPrevia = '<div class="cartao" style="margin-top:10px;"><strong>' + textoSeguro(dados.nome) + '</strong><br>';
+      if (dados.preco_antigo) htmlPrevia += '<s>' + formatarPreco(dados.preco_antigo) + '</s> ';
+      if (dados.preco_novo) htmlPrevia += '<b style="color:#2fe6a7;">R$ ' + formatarPreco(dados.preco_novo) + '</b><br>';
+      if (dados.vendidos !== null && dados.vendidos !== undefined) htmlPrevia += 'Vendidos: ' + dados.vendidos + '<br>';
+      htmlPrevia += '<small class="muted">Confira e corrija no formulário, se precisar.</small></div>';
       caixa.innerHTML = htmlPrevia;
     }} catch (erro) {{
-      caixa.innerHTML = '<div class="aviso-erro">Não consegui buscar esse produto. Preencha os campos abaixo à mão.</div>';
+      caixa.innerHTML = '<div class="erro">Não consegui buscar esse produto. Preencha os campos abaixo à mão.</div>';
     }}
   }}
 </script>
 </body>
 </html>"""
 
+
+# ---------------------------------------------------------------------------
+# Servidor HTTP
+# ---------------------------------------------------------------------------
 
 class Painel(BaseHTTPRequestHandler):
     """Atende as páginas e os botões do painel."""
@@ -559,17 +1138,24 @@ class Painel(BaseHTTPRequestHandler):
         corpo = self.rfile.read(tamanho).decode("utf-8", errors="ignore")
         return urllib.parse.parse_qs(corpo)
 
-    def _responder_pagina(self, mensagem=""):
-        corpo = pagina(mensagem).encode("utf-8")
+    def _responder_pagina(self, tela="inicio", grupo="casa", periodo=30,
+                          mensagem="", erro=""):
+        corpo = pagina(tela, grupo, periodo, mensagem, erro).encode("utf-8")
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(corpo)))
         self.end_headers()
         self.wfile.write(corpo)
 
-    def _voltar(self, mensagem):
-        # Volta para a página inicial, com a mensagem de sucesso.
-        destino = "/?ok=" + urllib.parse.quote(mensagem)
+    def _voltar(self, campo, padrao="/"):
+        destino = (campo.get("voltar", [padrao])[0] if isinstance(campo, dict) else padrao) or padrao
+        if not destino.startswith("/"):
+            destino = padrao
+        # A mensagem vai na URL para aparecer na página de destino.
+        mensagem = campo.get("_msg", [""])[0] if isinstance(campo, dict) else ""
+        if mensagem:
+            sep = "&" if "?" in destino else "?"
+            destino = destino + sep + "ok=" + urllib.parse.quote(mensagem)
         self.send_response(303)
         self.send_header("Location", destino)
         self.end_headers()
@@ -582,17 +1168,28 @@ class Painel(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(corpo)
 
+    def _params_url(self):
+        partes = urllib.parse.urlsplit(self.path)
+        return partes.path, urllib.parse.parse_qs(partes.query)
+
     def do_GET(self):
-        if self.path.startswith("/api/status"):
-            config = carregar_config()
+        caminho, query = self._params_url()
+        if caminho.startswith("/api/status"):
+            grupo = grupo_valido(query.get("grupo", ["casa"])[0])
+            config = carregar_config(grupo)
+            pend, aprov, post, _paus = listas_grupo(grupo)
             dados = {
+                "grupo": grupo,
                 "rodando": bool(config.get("rodando", True)),
                 "categoria": config.get("categoria"),
                 "desconto_minimo": config.get("desconto_minimo"),
+                "vendas_minimas": config.get("vendas_minimas"),
                 "intervalo_minutos": config.get("intervalo_minutos"),
                 "ofertas_por_rodada": config.get("ofertas_por_rodada"),
-                "fila": len(carregar_lista(ARQUIVO_FILA)),
-                "postados": len(carregar_lista(ARQUIVO_POSTADOS)),
+                "telegram_chat_id": config.get("telegram_chat_id", ""),
+                "pendentes": len(pend),
+                "aprovados": len(aprov),
+                "postados": len(post),
             }
             corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
             self.send_response(200)
@@ -601,13 +1198,21 @@ class Painel(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(corpo)
             return
-        mensagem = ""
-        if self.path.startswith("/?ok="):
-            mensagem = urllib.parse.unquote(self.path[5:])
-        self._responder_pagina(mensagem)
+        tela = query.get("tela", ["inicio"])[0]
+        grupo = grupo_valido(query.get("grupo", ["casa"])[0])
+        try:
+            periodo = int(query.get("periodo", ["30"])[0])
+        except ValueError:
+            periodo = 30
+        periodo = max(1, min(periodo, 90))
+        mensagem = query.get("ok", [""])[0]
+        erro = query.get("erro", [""])[0]
+        atualizar = query.get("atualizar", [""])[0] == "1"
+        if tela == "estatisticas" and atualizar:
+            buscar_estatisticas(periodo, atualizar=True)
+        self._responder_pagina(tela, grupo, periodo, mensagem, erro)
 
     def do_POST(self):
-        # Busca de produto: recebe JSON {link} e devolve JSON com os dados.
         if self.path == "/buscar-produto":
             try:
                 tamanho = int(self.headers.get("Content-Length", 0) or 0)
@@ -627,37 +1232,47 @@ class Painel(BaseHTTPRequestHandler):
             return
 
         dados = self._ler_formulario()
-        # Pega o primeiro valor de cada campo do formulário.
         campo = {chave: valores[0] for chave, valores in dados.items()}
-        config = carregar_config()
+        grupo = grupo_valido(campo.get("grupo", "casa"))
+        voltar = campo.get("voltar", "/?tela=grupo&grupo=" + grupo)
+        config = carregar_config(grupo)
+
+        def voltar_com(msg, erro_msg=""):
+            destino = voltar
+            if erro_msg:
+                sep = "&" if "?" in destino else "?"
+                destino += sep + "erro=" + urllib.parse.quote(erro_msg)
+            self._voltar({"voltar": [destino], "_msg": [msg]})
 
         if self.path == "/ligar":
             config["rodando"] = True
-            salvar_config(config)
-            self._voltar("Bot ligado! Ele volta a publicar.")
+            salvar_config(grupo, config)
+            voltar_com("Bot ligado! Ele volta a publicar.")
             return
 
         if self.path == "/desligar":
             config["rodando"] = False
-            salvar_config(config)
-            self._voltar("Bot parado. Ele não vai publicar até você ligar de novo.")
+            salvar_config(grupo, config)
+            voltar_com("Bot parado. Ele não vai publicar até você ligar de novo.")
             return
 
         if self.path == "/salvar":
-            config["categoria"] = campo.get("categoria", config["categoria"]).strip() or PADRAO["categoria"]
+            config["categoria"] = campo.get("categoria", config["categoria"]).strip() or GRUPOS[grupo]["categoria"]
             config["desconto_minimo"] = inteiro(campo.get("desconto_minimo"), 40)
+            config["vendas_minimas"] = inteiro(campo.get("vendas_minimas"), 500)
             config["intervalo_minutos"] = inteiro(campo.get("intervalo_minutos"), 5)
             config["ofertas_por_rodada"] = inteiro(campo.get("ofertas_por_rodada"), 1)
+            config["pausar_sem_venda"] = campo.get("pausar_sem_venda") == "1"
+            config["pausar_sem_venda_dias"] = inteiro(campo.get("pausar_sem_venda_dias"), 7)
             if config["ofertas_por_rodada"] < 1:
                 config["ofertas_por_rodada"] = 1
             if config["intervalo_minutos"] < 1:
                 config["intervalo_minutos"] = 1
-            salvar_config(config)
-            self._voltar("Configurações salvas!")
+            salvar_config(grupo, config)
+            voltar_com("Configurações salvas!")
             return
 
         if self.path == "/adicionar":
-            fila = carregar_lista(ARQUIVO_FILA)
             item = {
                 "nome": campo.get("nome", "").strip(),
                 "categoria": campo.get("categoria_item", config["categoria"]).strip() or config["categoria"],
@@ -674,28 +1289,79 @@ class Painel(BaseHTTPRequestHandler):
             if campo.get("imagem", "").strip():
                 item["imagem"] = campo.get("imagem", "").strip()
             if item["nome"] and item["link_afiliado"] and item["preco_antigo"] > 0:
-                fila.append(item)
-                salvar_lista(ARQUIVO_FILA, fila)
-                self._voltar("Item adicionado na fila!")
+                if adicionar_pendente(grupo, item):
+                    voltar_com("Item adicionado em Para aprovar! Confirme ele para entrar em divulgação.")
+                else:
+                    voltar_com("Esse item já está em Para aprovar, em divulgação ou já foi postado.")
             else:
-                self._voltar("Preencha nome, preços e link para adicionar.")
+                voltar_com("Preencha nome, preços e link para adicionar.")
             return
 
-        if self.path == "/remover":
-            fila = carregar_lista(ARQUIVO_FILA)
+        if self.path == "/confirmar":
             try:
                 indice = int(campo.get("indice", -1))
-                if 0 <= indice < len(fila):
-                    fila.pop(indice)
-                    salvar_lista(ARQUIVO_FILA, fila)
             except ValueError:
-                pass
-            self._voltar("Item removido da fila.")
+                indice = -1
+            nome = confirmar_pendente(grupo, indice)
+            voltar_com(f"Item confirmado e em divulgação: {nome}" if nome else "Não achei esse item para confirmar.")
+            return
+
+        if self.path == "/cancelar":
+            try:
+                indice = int(campo.get("indice", -1))
+            except ValueError:
+                indice = -1
+            nome = cancelar_pendente(grupo, indice)
+            voltar_com(f"Item cancelado: {nome}" if nome else "Não achei esse item para cancelar.")
+            return
+
+        if self.path == "/remover_aprovado":
+            try:
+                indice = int(campo.get("indice", -1))
+            except ValueError:
+                indice = -1
+            nome = remover_aprovado(grupo, indice)
+            voltar_com(f"Item removido da divulgação: {nome}" if nome else "Não achei esse item em divulgação.")
+            return
+
+        if self.path == "/reativar":
+            try:
+                indice = int(campo.get("indice", -1))
+            except ValueError:
+                indice = -1
+            nome = reativar_pausado(grupo, indice)
+            voltar_com(f"Item voltou para divulgação: {nome}" if nome else "Não achei esse item pausado.")
+            return
+
+        if self.path == "/testar-conexao":
+            ok, msg = testar_conexao_telegram(grupo, campo.get("telegram_chat_id", ""))
+            if ok:
+                voltar_com(msg)
+            else:
+                voltar_com("", msg)
+            return
+
+        if self.path == "/buscar":
+            try:
+                resultado = subprocess.run(
+                    [sys.executable, os.path.join(PASTA, "main.py"),
+                     "--buscar", "--grupo", grupo],
+                    capture_output=True, text=True, timeout=300, cwd=PASTA,
+                )
+                saida = (resultado.stdout or "").strip().splitlines()
+                resumo = saida[-1] if saida else "Busca terminada."
+                if resultado.returncode == 0:
+                    voltar_com(f"Busca terminada! {resumo}")
+                else:
+                    voltar_com("", f"A busca deu erro. {resumo}")
+            except Exception:
+                voltar_com("", "Não consegui rodar a busca agora. Tente de novo.")
             return
 
         if self.path == "/limpar_postados":
-            salvar_lista(ARQUIVO_POSTADOS, [])
-            self._voltar("Histórico de já postados limpo.")
+            arqs = arquivos_grupo(grupo)
+            salvar_lista(arqs["postados"], [])
+            voltar_com("Histórico de já postados limpo.")
             return
 
         self.send_response(404)

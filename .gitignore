@@ -1,3 +1,16 @@
 .env
 __pycache__/
 *.pyc
+config.json
+config-*.json
+fila.json
+fila-*.json
+posted.json
+posted-*.json
+pendentes.json
+pendentes-*.json
+aprovados.json
+aprovados-*.json
+pausados.json
+pausados-*.json
+estatisticas-*.json

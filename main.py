@@ -2,15 +2,31 @@
 Aureon Bot — bot do Telegram que divulga ofertas da Shopee.
 
 O que ele faz, em poucas palavras:
-1. Busca ofertas na Shopee (pela API de afiliados, quando ela liberar).
-2. Primeiro publica os itens que você colocou à mão no painel (fila.json).
-3. Depois publica as ofertas da API.
-4. Filtra só a categoria que você escolheu, com o desconto mínimo que
-   você escolheu no painel.
-5. Monta a mensagem da oferta e envia no grupo do Telegram.
+1. Busca ofertas na Shopee (pela API de afiliados), mas NÃO publica direto.
+2. Tudo que ele acha vai para "Para aprovar" no painel (pendentes.json).
+3. Você confirma os itens que gostar — eles vão para "Em divulgação"
+   (aprovados.json). O que você cancelar some da lista.
+4. O bot normal só publica itens aprovados, em rodízio, sem apagá-los.
+5. Filtra só a categoria que você escolheu, com o desconto mínimo e as
+   vendas mínimas que você escolheu no painel.
+6. Monta a mensagem da oferta e envia no grupo do Telegram.
 
-Tudo que você muda no painel fica salvo em config.json, fila.json
-e posted.json. Você não precisa mexer neste código para mudar nada.
+Tudo que você muda no painel fica salvo em config.json, pendentes.json,
+aprovados.json e posted.json. Você não precisa mexer neste código para mudar nada.
+
+NOVO FLUXO DE APROVAÇÃO (desde 2026-12-08):
+1. O bot busca ofertas na Shopee com `py main.py --buscar` — mas NÃO publica.
+   Tudo que ele acha e passa no filtro vai para pendentes.json ("Para aprovar").
+2. No painel você vê cada item pendente com foto, nome, preços, desconto e
+   vendidos, e clica em Confirmar ou Cancelar.
+3. Confirmar move o item para aprovados.json ("Em divulgação").
+   Cancelar apaga o item da lista de pendentes.
+4. O bot normal (`py main.py`) só publica itens aprovados, em rodízio:
+   publica 1 por rodada (config ofertas_por_rodada), depois o próximo,
+   e quando acaba a lista volta ao primeiro. O item aprovado NÃO sai do
+   catálogo depois de publicar — ele volta a ser publicado no rodízio.
+5. Itens manuais do painel também vão para "Para aprovar", não direto
+   para divulgação.
 
 Segurança: nenhum token ou senha fica neste código.
 Tudo vem das variáveis de ambiente, que você coloca no arquivo .env
@@ -29,19 +45,110 @@ import urllib.request
 # Arquivos de configuração — são eles que o painel muda para você
 # ---------------------------------------------------------------------------
 
+# ---------------------------------------------------------------------------
+# Grupos — um bot, vários grupos, tudo separado por grupo
+# ---------------------------------------------------------------------------
+# Casa e Cozinha usa os arquivos antigos (config.json, pendentes.json,
+# aprovados.json, posted.json) para não perder nada do que já existe.
+# Os outros grupos usam arquivos próprios, ex.: config-eletronicos.json.
+GRUPOS = {
+    "casa": {
+        "nome": "Casa e Cozinha",
+        "icone": "🏠",
+        "categoria": "Casa, Cozinha e Decoração",
+        "palavras": ["cozinha", "casa", "panela"],
+    },
+    "eletrodomesticos": {
+        "nome": "Eletrodomésticos",
+        "icone": "🔌",
+        "categoria": "Eletrodomésticos",
+        "palavras": ["geladeira", "fogão", "micro-ondas", "liquidificador", "air fryer"],
+    },
+    "eletronicos": {
+        "nome": "Eletrônicos",
+        "icone": "💻",
+        "categoria": "Eletrônicos",
+        "palavras": ["fone", "celular", "notebook", "tv", "tablet"],
+    },
+    "roupas": {
+        "nome": "Roupas",
+        "icone": "👕",
+        "categoria": "Roupas",
+        "palavras": ["camiseta", "calça", "vestido", "tênis", "roupa"],
+    },
+}
+
+# Grupo ativo nesta execução (muda com --grupo). Padrão: casa.
+GRUPO_ATUAL = "casa"
+
+
+def _arquivos_grupo(grupo):
+    """Devolve os caminhos dos arquivos de um grupo."""
+    if grupo == "casa":
+        return {
+            "config": os.path.join(PASTA, "config.json"),
+            "fila": os.path.join(PASTA, "fila.json"),
+            "postados": os.path.join(PASTA, "posted.json"),
+            "pendentes": os.path.join(PASTA, "pendentes.json"),
+            "aprovados": os.path.join(PASTA, "aprovados.json"),
+            "pausados": os.path.join(PASTA, "pausados.json"),
+        }
+    return {
+        "config": os.path.join(PASTA, f"config-{grupo}.json"),
+        "fila": os.path.join(PASTA, f"fila-{grupo}.json"),
+        "postados": os.path.join(PASTA, f"posted-{grupo}.json"),
+        "pendentes": os.path.join(PASTA, f"pendentes-{grupo}.json"),
+        "aprovados": os.path.join(PASTA, f"aprovados-{grupo}.json"),
+        "pausados": os.path.join(PASTA, f"pausados-{grupo}.json"),
+    }
+
+
+def _aplicar_grupo(grupo):
+    """Troca os arquivos globais para o grupo dado. Devolve o slug válido."""
+    global GRUPO_ATUAL, ARQUIVO_CONFIG, ARQUIVO_FILA, ARQUIVO_POSTADOS
+    global ARQUIVO_PENDENTES, ARQUIVO_APROVADOS, ARQUIVO_PAUSADOS
+    global CONFIG, CATEGORIA, DESCONTO_MINIMO, VENDAS_MINIMAS, OFERTAS_POR_RODADA
+    if grupo not in GRUPOS:
+        print(f"Grupo desconhecido: {grupo}. Grupos: {', '.join(GRUPOS)}")
+        grupo = "casa"
+    GRUPO_ATUAL = grupo
+    arqs = _arquivos_grupo(grupo)
+    ARQUIVO_CONFIG = arqs["config"]
+    ARQUIVO_FILA = arqs["fila"]
+    ARQUIVO_POSTADOS = arqs["postados"]
+    ARQUIVO_PENDENTES = arqs["pendentes"]
+    ARQUIVO_APROVADOS = arqs["aprovados"]
+    ARQUIVO_PAUSADOS = arqs["pausados"]
+    CONFIG = carregar_config()
+    CATEGORIA = CONFIG["categoria"]
+    DESCONTO_MINIMO = CONFIG["desconto_minimo"]
+    VENDAS_MINIMAS = CONFIG["vendas_minimas"]
+    OFERTAS_POR_RODADA = CONFIG["ofertas_por_rodada"]
+    return grupo
+
+
 # Pasta onde estão os arquivos (a mesma pasta deste código).
 PASTA = os.path.dirname(os.path.abspath(__file__))
 ARQUIVO_CONFIG = os.path.join(PASTA, "config.json")
 ARQUIVO_FILA = os.path.join(PASTA, "fila.json")
 ARQUIVO_POSTADOS = os.path.join(PASTA, "posted.json")
+ARQUIVO_PENDENTES = os.path.join(PASTA, "pendentes.json")
+ARQUIVO_APROVADOS = os.path.join(PASTA, "aprovados.json")
+ARQUIVO_PAUSADOS = os.path.join(PASTA, "pausados.json")
 
 # Valores padrão, usados se o config.json não existir ou estiver incompleto.
+# "grupo" é preenchido com a categoria do grupo na primeira leitura.
 PADRAO = {
     "categoria": "Casa, Cozinha e Decoração",
     "desconto_minimo": 40,
+    "vendas_minimas": 500,
     "intervalo_minutos": 5,
     "ofertas_por_rodada": 1,
     "rodando": True,
+    "indice_rodizio": 0,
+    "telegram_chat_id": "",
+    "pausar_sem_venda": False,
+    "pausar_sem_venda_dias": 7,
 }
 
 
@@ -64,6 +171,18 @@ def carregar_config():
     except (TypeError, ValueError):
         config["desconto_minimo"] = PADRAO["desconto_minimo"]
     try:
+        config["vendas_minimas"] = int(config["vendas_minimas"])
+    except (TypeError, ValueError):
+        config["vendas_minimas"] = PADRAO["vendas_minimas"]
+    if config["vendas_minimas"] < 0:
+        config["vendas_minimas"] = 0
+    try:
+        config["indice_rodizio"] = int(config["indice_rodizio"])
+    except (TypeError, ValueError):
+        config["indice_rodizio"] = 0
+    if config["indice_rodizio"] < 0:
+        config["indice_rodizio"] = 0
+    try:
         config["intervalo_minutos"] = int(config["intervalo_minutos"])
     except (TypeError, ValueError):
         config["intervalo_minutos"] = PADRAO["intervalo_minutos"]
@@ -78,6 +197,18 @@ def carregar_config():
     if config["intervalo_minutos"] < 1:
         config["intervalo_minutos"] = 1
     config["rodando"] = bool(config["rodando"])
+    # Grupo novo sem config: usa a categoria do grupo, não a de Casa.
+    if GRUPO_ATUAL in GRUPOS and not os.path.exists(ARQUIVO_CONFIG):
+        config["categoria"] = GRUPOS[GRUPO_ATUAL]["categoria"]
+    config["pausar_sem_venda"] = bool(config.get("pausar_sem_venda", False))
+    try:
+        config["pausar_sem_venda_dias"] = int(config.get("pausar_sem_venda_dias", 7))
+    except (TypeError, ValueError):
+        config["pausar_sem_venda_dias"] = 7
+    if config["pausar_sem_venda_dias"] < 1:
+        config["pausar_sem_venda_dias"] = 1
+    if config["pausar_sem_venda_dias"] > 90:
+        config["pausar_sem_venda_dias"] = 90
     return config
 
 
@@ -106,10 +237,85 @@ def chave_oferta(oferta):
     return nome + "|" + link
 
 
+def salvar_indice_rodizio(novo_indice):
+    """Salva só o ponteiro do rodízio no config.json, sem mexer no resto."""
+    try:
+        with open(ARQUIVO_CONFIG, encoding="utf-8") as arquivo:
+            dados = json.load(arquivo)
+        if not isinstance(dados, dict):
+            dados = {}
+    except (FileNotFoundError, json.JSONDecodeError):
+        dados = {}
+    dados["indice_rodizio"] = int(novo_indice)
+    with open(ARQUIVO_CONFIG, "w", encoding="utf-8") as arquivo:
+        json.dump(dados, arquivo, ensure_ascii=False, indent=2)
+
+
+def migrar_fila_para_aprovados():
+    """
+    Compatibilidade: itens antigos da fila manual (fila.json) viram
+    itens aprovados na primeira leitura. Move tudo para aprovados.json
+    (sem duplicar o que já está lá) e esvazia fila.json.
+    Devolve quantos itens foram migrados.
+    """
+    fila = carregar_lista(ARQUIVO_FILA)
+    if not fila:
+        return 0
+    aprovados = carregar_lista(ARQUIVO_APROVADOS)
+    chaves = {chave_oferta(item) for item in aprovados}
+    migrados = 0
+    for item in fila:
+        if not isinstance(item, dict) or not item.get("nome"):
+            continue
+        if chave_oferta(item) in chaves:
+            continue
+        item = dict(item)
+        item.setdefault("vezes_postado", 0)
+        aprovados.append(item)
+        chaves.add(chave_oferta(item))
+        migrados += 1
+    salvar_lista(ARQUIVO_APROVADOS, aprovados)
+    salvar_lista(ARQUIVO_FILA, [])
+    if migrados:
+        print(f"{migrados} item(ns) antigo(s) da fila manual movido(s) para Em divulgação.")
+    return migrados
+
+
+def adicionar_pendentes(novas_ofertas):
+    """
+    Coloca ofertas novas na lista de pendentes (pendentes.json),
+    sem duplicar o que já está em pendentes, em aprovados ou em
+    já postados (posted.json). Devolve (adicionados, ignorados).
+    Não publica nada — só enche a lista para o Joaquim aprovar.
+    """
+    pendentes = carregar_lista(ARQUIVO_PENDENTES)
+    aprovados = carregar_lista(ARQUIVO_APROVADOS)
+    postados = set(carregar_lista(ARQUIVO_POSTADOS))
+    chaves = {chave_oferta(item) for item in pendentes}
+    chaves |= {chave_oferta(item) for item in aprovados}
+    chaves |= postados
+    adicionados = 0
+    ignorados = 0
+    for oferta in novas_ofertas:
+        if not isinstance(oferta, dict) or not oferta.get("nome"):
+            ignorados += 1
+            continue
+        chave = chave_oferta(oferta)
+        if chave in chaves:
+            ignorados += 1
+            continue
+        pendentes.append(dict(oferta))
+        chaves.add(chave)
+        adicionados += 1
+    salvar_lista(ARQUIVO_PENDENTES, pendentes)
+    return adicionados, ignorados
+
+
 # Configuração lida do painel (config.json). É lida quando o bot começa.
 CONFIG = carregar_config()
 CATEGORIA = CONFIG["categoria"]
 DESCONTO_MINIMO = CONFIG["desconto_minimo"]
+VENDAS_MINIMAS = CONFIG["vendas_minimas"]
 OFERTAS_POR_RODADA = CONFIG["ofertas_por_rodada"]
 
 # ---------------------------------------------------------------------------
@@ -117,14 +323,16 @@ OFERTAS_POR_RODADA = CONFIG["ofertas_por_rodada"]
 # ---------------------------------------------------------------------------
 
 # Carrega o arquivo .env (se existir) sem precisar instalar nada.
-# Cada linha do .env é "NOME=valor".
-if os.path.exists(".env"):
-    with open(".env", encoding="utf-8") as arquivo:
-        for linha in arquivo:
-            linha = linha.strip()
-            if linha and not linha.startswith("#") and "=" in linha:
-                chave, valor = linha.split("=", 1)
-                os.environ.setdefault(chave.strip(), valor.strip())
+# Cada linha do .env é "NOME=valor". Procura na pasta do bot e no
+# diretório atual (o Agendador roda com a pasta do bot como atual).
+for _caminho_env in (os.path.join(PASTA, ".env"), ".env"):
+    if os.path.exists(_caminho_env):
+        with open(_caminho_env, encoding="utf-8") as arquivo:
+            for linha in arquivo:
+                linha = linha.strip()
+                if linha and not linha.startswith("#") and "=" in linha:
+                    chave, valor = linha.split("=", 1)
+                    os.environ.setdefault(chave.strip(), valor.strip())
 
 
 def _pegar_config(nome):
@@ -155,11 +363,27 @@ SHOPEE_ENDPOINT = "https://open-api.affiliate.shopee.com.br/graphql"
 
 # Categoria de nível 1 da Shopee -> nome que o bot usa no filtro.
 # 100636 é "Casa, Cozinha e Decoração" (confirmado na API).
-# Só entram aqui os códigos confirmados na API; o resto cai em "Outros"
-# e o filtro do bot descarta, em vez de inventar uma categoria.
+# Os códigos das outras categorias NÃO foram confirmados na API —
+# não inventar: os outros grupos buscam por palavra-chave (abaixo)
+# e o filtro aceita o que a busca por palavra trouxe, desde que
+# passe no desconto e nas vendas mínimas.
 CATEGORIAS_SHOPEE = {
     100636: "Casa, Cozinha e Decoração",
 }
+
+
+def _codigo_categoria_grupo():
+    """Código Shopee da categoria do grupo, ou None se não confirmado."""
+    for codigo, nome in CATEGORIAS_SHOPEE.items():
+        if nome == CATEGORIA:
+            return codigo
+    return None
+
+
+def _palavras_grupo():
+    """Palavras de busca do grupo ativo."""
+    return GRUPOS.get(GRUPO_ATUAL, GRUPOS["casa"])["palavras"]
+
 
 # Palavras de reserva, só se a busca por categoria falhar.
 # A API às vezes devolve erro 10000 ("System Error") para algumas
@@ -237,10 +461,15 @@ def _chamar_api_shopee(consulta):
 
 
 def _gerar_link_curto(link_produto):
-    """Gera um link curto de afiliado para um produto (generateShortLink)."""
+    """Gera um link curto de afiliado para um produto (generateShortLink).
+
+    Usa o slug do grupo como Sub ID, para as estatísticas separarem
+    as vendas por grupo (utmContent no conversionReport).
+    """
     consulta = (
         "mutation { generateShortLink(input: { originUrl: "
-        f"{json.dumps(link_produto, ensure_ascii=False)}, subIds: [] }} "
+        f"{json.dumps(link_produto, ensure_ascii=False)}, "
+        f"subIds: [{json.dumps(GRUPO_ATUAL, ensure_ascii=False)}] }} "
         "{ shortLink } }"
     )
     dados = _chamar_api_shopee(consulta)
@@ -296,7 +525,15 @@ def _converter_oferta(no):
             "preco_novo": preco_novo,
             "link_afiliado": link,
             "vendidos": vendidos,
+            "shopid": str(no.get("shopId") or ""),
+            "itemid": str(no.get("itemId") or ""),
         }
+        try:
+            avaliacao = float(no.get("ratingStar") or 0)
+        except (TypeError, ValueError):
+            avaliacao = 0
+        if avaliacao > 0:
+            oferta["avaliacao"] = round(avaliacao, 1)
         imagem = (no.get("imageUrl") or "").strip()
         if imagem:
             oferta["imagem"] = imagem
@@ -370,18 +607,14 @@ def buscar_ofertas_shopee():
                     ofertas.append(oferta)
 
         # 1) Busca por categoria, quando a categoria do painel é conhecida.
-        codigo_categoria = None
-        for codigo, nome in CATEGORIAS_SHOPEE.items():
-            if nome == CATEGORIA:
-                codigo_categoria = codigo
-                break
+        codigo_categoria = _codigo_categoria_grupo()
         if codigo_categoria is not None:
             _adicionar(_buscar_por_categoria(codigo_categoria))
 
         # 2) Reserva: busca por palavra, só se a busca por categoria
         #    não trouxe nada (ou se a categoria não é conhecida).
         if not ofertas:
-            for palavra in PALAVRAS_BUSCA:
+            for palavra in _palavras_grupo():
                 _adicionar(_buscar_por_palavra(palavra))
                 if ofertas:
                     break
@@ -407,6 +640,28 @@ def oferta_de_exemplo():
         "preco_antigo": 499.90,
         "preco_novo": 279.90,
         "link_afiliado": "https://shopee.com.br/produto-exemplo?afiliado=SEU-LINK",
+        "vendidos": 1000,
+    }
+
+
+def buscar_e_encher_pendentes():
+    """
+    Modo --buscar: busca ofertas na Shopee, filtra (categoria,
+    desconto mínimo e vendas mínimas) e coloca as novas na lista
+    de pendentes, sem publicar nada. Devolve um dicionário com
+    quantas vieram da API, quantas passaram no filtro, quantas
+    entraram em pendentes e quantas foram ignoradas (duplicadas).
+    """
+    ofertas_api = buscar_ofertas_shopee()
+    filtradas = filtrar_ofertas(ofertas_api)
+    adicionados, ignorados = adicionar_pendentes(filtradas)
+    # Se a pausa automática estiver ligada, ela roda aqui também.
+    aplicar_pausa_sem_venda()
+    return {
+        "da_api": len(ofertas_api),
+        "filtradas": len(filtradas),
+        "adicionados": adicionados,
+        "ignorados": ignorados,
     }
 
 
@@ -425,18 +680,37 @@ def desconto_percentual(oferta):
 
 def filtrar_ofertas(ofertas):
     """
-    Mantém só as ofertas que passam nas duas regras:
-    - categoria é a que você escolheu no painel
+    Mantém só as ofertas que passam nas três regras:
+    - categoria é a que você escolheu no painel (quando o código
+      da categoria foi confirmado na API — hoje só Casa e Cozinha;
+      nos outros grupos a busca já é por palavra-chave do grupo,
+      então vale o desconto e as vendas mínimas)
     - desconto é o mínimo que você escolheu no painel, ou mais
+    - vendidos é o mínimo que você escolheu no painel, ou mais
+      (padrão 500 — produto que quase ninguém comprou não entra)
     E anota o desconto calculado em cada oferta aprovada.
+    Itens sem o campo "vendidos" (ex.: oferta de exemplo) passam
+    com vendidos = 0? Não — sem vendidos, não dá para provar que
+    vende bem, então só passam se vendidos >= mínimo. A exceção é
+    a oferta de exemplo do modo --teste, que já vem com vendidos.
     """
+    codigo_confirmado = _codigo_categoria_grupo() is not None
     aprovadas = []
     for oferta in ofertas:
         try:
             desconto = desconto_percentual(oferta)
         except (KeyError, TypeError, ValueError):
             continue
-        if oferta.get("categoria") == CATEGORIA and desconto >= DESCONTO_MINIMO:
+        try:
+            vendidos = int(oferta.get("vendidos") or 0)
+        except (TypeError, ValueError):
+            vendidos = 0
+        if codigo_confirmado and oferta.get("categoria") != CATEGORIA:
+            continue
+        if (
+            desconto >= DESCONTO_MINIMO
+            and vendidos >= VENDAS_MINIMAS
+        ):
             oferta["desconto"] = desconto
             aprovadas.append(oferta)
     return aprovadas
@@ -465,6 +739,12 @@ def montar_mensagem(oferta):
             texto += f"📦 Vendidos: {int(vendidos)}\n"
         except (TypeError, ValueError):
             pass
+    avaliacao = oferta.get("avaliacao")
+    if avaliacao:
+        try:
+            texto += f"⭐ Avaliação: {float(avaliacao):.1f}\n"
+        except (TypeError, ValueError):
+            pass
     texto += f"\n👉 Compre aqui: {oferta['link_afiliado']}"
     return texto
 
@@ -473,15 +753,20 @@ def montar_mensagem(oferta):
 # 4) Enviar a mensagem no Telegram
 # ---------------------------------------------------------------------------
 
-def enviar_telegram(texto):
-    """Envia um texto no grupo usando o token do bot (@AureonBot)."""
-    if TELEGRAM_BOT_TOKEN in PLACEHOLDERS or TELEGRAM_CHAT_ID in PLACEHOLDERS:
-        print("Falta configurar TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID no .env")
+def enviar_telegram(texto, chat_id=None):
+    """Envia um texto no grupo usando o token do bot (@AureonBot).
+
+    O grupo é o ID salvo na config do grupo ativo; se não houver,
+    usa o TELEGRAM_CHAT_ID do .env (grupo Casa e Cozinha).
+    """
+    destino = (chat_id or CONFIG.get("telegram_chat_id") or TELEGRAM_CHAT_ID or "").strip()
+    if TELEGRAM_BOT_TOKEN in PLACEHOLDERS or not destino:
+        print("Falta configurar TELEGRAM_BOT_TOKEN e o ID do grupo (no painel ou no .env)")
         return False
 
     url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendMessage"
     dados = urllib.parse.urlencode(
-        {"chat_id": TELEGRAM_CHAT_ID, "text": texto}
+        {"chat_id": destino, "text": texto}
     ).encode("utf-8")
     pedido = urllib.request.Request(url, data=dados)
 
@@ -501,16 +786,274 @@ def enviar_telegram(texto):
 
 
 # ---------------------------------------------------------------------------
+# 5) Estatísticas — conversionReport da API de afiliados
+# ---------------------------------------------------------------------------
+# A API NÃO tem endpoint de cliques nem de resumo pronto. Tudo aqui é
+# agregado a partir do conversionReport: pedidos, itens, valor,
+# comissão estimada e top 5. Valores são ESTIMADOS (a Shopee só
+# confirma o valor final depois, e um pedido pode ser cancelado).
+# Período máximo por consulta: últimos 90 dias. O relatório é
+# atualizado 1x por dia pela Shopee, com até 24h de atraso.
+
+def _extrair_conversoes(dados):
+    """Tira a lista de conversões do retorno do conversionReport.
+
+    O formato exato varia; aceita as formas conhecidas sem inventar:
+    data.conversionReport.conversions / .nodes / .list, ou uma lista
+    direta em data.conversionReport. Devolve (conversões, scrollId).
+    """
+    rel = (dados or {}).get("conversionReport") or {}
+    if isinstance(rel, list):
+        return rel, None
+    if not isinstance(rel, dict):
+        return [], None
+    for chave in ("conversions", "nodes", "list", "items", "data"):
+        valor = rel.get(chave)
+        if isinstance(valor, list):
+            return valor, rel.get("scrollId")
+    return [], rel.get("scrollId")
+
+
+def agregar_estatisticas(conversoes):
+    """Agrega conversões (formato do conversionReport) em totais.
+
+    Devolve dict com pedidos, itens_vendidos, valor_pedidos,
+    comissao_estimada, novos_compradores, pedidos_por_status e top5
+    (lista de {nome, itemid, vendidos, comissao}).
+    Nunca inventa: sem conversão, tudo fica zero e top5 vazio.
+    """
+    pedidos = 0
+    itens_vendidos = 0
+    valor_pedidos = 0.0
+    comissao = 0.0
+    novos = 0
+    por_status = {}
+    por_produto = {}
+    for conv in conversoes or []:
+        if not isinstance(conv, dict):
+            continue
+        pedidos += 1
+        if str(conv.get("buyerType") or "").upper() == "NEW":
+            novos += 1
+        try:
+            comissao += float(conv.get("totalCommission") or 0)
+        except (TypeError, ValueError):
+            pass
+        for pedido in conv.get("orders") or []:
+            if not isinstance(pedido, dict):
+                continue
+            status = str(pedido.get("orderStatus") or "PENDING").upper()
+            por_status[status] = por_status.get(status, 0) + 1
+            for item in pedido.get("items") or []:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    qtd = int(item.get("qty") or 0)
+                except (TypeError, ValueError):
+                    qtd = 0
+                try:
+                    preco = float(item.get("itemPrice") or 0)
+                except (TypeError, ValueError):
+                    preco = 0
+                try:
+                    com_item = float(item.get("itemTotalCommission") or 0)
+                except (TypeError, ValueError):
+                    com_item = 0
+                itens_vendidos += qtd
+                valor_pedidos += preco * qtd
+                chave = str(item.get("itemId") or item.get("itemName") or "")
+                if chave:
+                    reg = por_produto.setdefault(
+                        chave, {"nome": str(item.get("itemName") or chave),
+                                "itemid": chave, "vendidos": 0, "comissao": 0.0})
+                    reg["vendidos"] += qtd
+                    reg["comissao"] += com_item
+    top5 = sorted(por_produto.values(), key=lambda r: (-r["vendidos"], -r["comissao"]))[:5]
+    return {
+        "pedidos": pedidos,
+        "itens_vendidos": itens_vendidos,
+        "valor_pedidos": round(valor_pedidos, 2),
+        "comissao_estimada": round(comissao, 2),
+        "novos_compradores": novos,
+        "pedidos_por_status": por_status,
+        "top5": top5,
+        "vendas_por_item": por_produto,
+        "cliques": None,  # a API não devolve cliques — nunca inventar
+    }
+
+
+def buscar_estatisticas(dias=30):
+    """Busca o conversionReport dos últimos N dias (máx. 90) e agrega.
+
+    Devolve (estatísticas, erro). Se a API não estiver configurada
+    ou falhar, devolve estatísticas zeradas e o erro em português.
+    """
+    if not api_shopee_liberada():
+        return agregar_estatisticas([]), "API da Shopee não configurada no .env."
+    dias = max(1, min(int(dias or 30), 90))
+    fim = int(time.time())
+    inicio = fim - dias * 86400
+    todas = []
+    scroll_id = None
+    for _pagina in range(10):  # no máximo 10 páginas (até 5000 conversões)
+        scroll = f', scrollId: {json.dumps(scroll_id)}' if scroll_id else ""
+        consulta = (
+            "query { conversionReport(purchaseTimeStart: "
+            f"{inicio}, purchaseTimeEnd: {fim}, limit: 500{scroll}) "
+            "{ conversions { conversionId purchaseTime clickTime "
+            "totalCommission sellerCommission shopeeCommissionCapped "
+            "buyerType device utmContent "
+            "orders { orderId orderStatus items { itemId itemName "
+            "shopName itemPrice qty itemTotalCommission attributionType } } } "
+            "scrollId } }"
+        )
+        dados = _chamar_api_shopee(consulta)
+        if not dados:
+            if not todas:
+                return agregar_estatisticas([]), "A Shopee não devolveu o relatório. Tente de novo mais tarde."
+            break
+        convs, scroll_id = _extrair_conversoes(dados)
+        todas.extend(convs)
+        if not scroll_id or not convs:
+            break
+        time.sleep(1)
+    return agregar_estatisticas(todas), None
+
+
+def aplicar_pausa_sem_venda():
+    """Pausa itens aprovados sem venda no período, se a opção estiver ligada.
+
+    Só roda se pausar_sem_venda=True na config do grupo. Move o item
+    de aprovados.json para pausados.json (sem apagar os dados).
+    Só pausa item aprovado há mais dias que o período e já postado
+    pelo menos 3 vezes — item novo ainda não teve tempo de vender.
+    Se a API falhar, não pausa nada (falha segura).
+    Devolve quantos itens foram pausados.
+    """
+    config = carregar_config()
+    if not config.get("pausar_sem_venda"):
+        return 0
+    dias = int(config.get("pausar_sem_venda_dias", 7) or 7)
+    aprovados = carregar_lista(ARQUIVO_APROVADOS)
+    if not aprovados:
+        return 0
+    est, erro = buscar_estatisticas(dias)
+    if erro:
+        print(f"Pausa automática: não consegui buscar vendas ({erro}). Nada pausado.")
+        return 0
+    vendidos_ids = {str(k) for k, v in (est.get("vendas_por_item") or {}).items()
+                    if int(v.get("vendidos") or 0) > 0}
+    agora = time.time()
+    pausados = carregar_lista(ARQUIVO_PAUSADOS)
+    ficam = []
+    pausou = 0
+    for item in aprovados:
+        itemid = str(item.get("itemid") or "")
+        aprovado_em = item.get("aprovado_em") or 0
+        try:
+            aprovado_em = float(aprovado_em)
+        except (TypeError, ValueError):
+            aprovado_em = 0
+        idade_dias = (agora - aprovado_em) / 86400 if aprovado_em else 999
+        vezes = int(item.get("vezes_postado") or 0)
+        if (itemid and itemid not in vendidos_ids
+                and idade_dias >= dias and vezes >= 3):
+            pausados.append(dict(item))
+            pausou += 1
+        else:
+            ficam.append(item)
+    if pausou:
+        salvar_lista(ARQUIVO_APROVADOS, ficam)
+        salvar_lista(ARQUIVO_PAUSADOS, pausados)
+        print(f"Pausa automática: {pausou} item(ns) sem venda em {dias} dias pausado(s).")
+    return pausou
+
+
+# ---------------------------------------------------------------------------
+# Programa principal
+# ---------------------------------------------------------------------------
+
+def publicar_rodizio(enviar=enviar_telegram):
+    """
+    Publica itens aprovados em rodízio, sem apagar nenhum deles.
+
+    A cada rodada publica até ofertas_por_rodada itens, começando
+    no ponteiro guardado em config.json (indice_rodizio). Depois
+    de publicar, o ponteiro anda para o próximo item; quando acaba
+    a lista, volta ao primeiro. Cada publicação soma 1 em
+    "vezes_postado" do item e anota a chave em posted.json
+    (só para não duplicar na hora de encher os pendentes).
+    Devolve a lista de itens publicados nesta rodada.
+    """
+    migrar_fila_para_aprovados()
+    aplicar_pausa_sem_venda()
+    aprovados = carregar_lista(ARQUIVO_APROVADOS)
+    if not aprovados:
+        print("Nenhum item aprovado em divulgação. Aprove itens no painel primeiro.")
+        return []
+    config = carregar_config()
+    indice = int(config.get("indice_rodizio", 0) or 0) % len(aprovados)
+    limite = int(config.get("ofertas_por_rodada", 1) or 1)
+    postados = set(carregar_lista(ARQUIVO_POSTADOS))
+    publicados = []
+    for _ in range(limite):
+        if not aprovados:
+            break
+        oferta = aprovados[indice % len(aprovados)]
+        # Garante desconto calculado, mesmo se o item foi aprovado
+        # antes dessa regra existir.
+        try:
+            oferta["desconto"] = desconto_percentual(oferta)
+        except (KeyError, TypeError, ValueError):
+            indice = (indice + 1) % len(aprovados)
+            continue
+        if enviar(montar_mensagem(oferta)):
+            oferta["vezes_postado"] = int(oferta.get("vezes_postado") or 0) + 1
+            postados.add(chave_oferta(oferta))
+            publicados.append(dict(oferta))
+        indice = (indice + 1) % len(aprovados)
+    salvar_lista(ARQUIVO_APROVADOS, aprovados)
+    salvar_lista(ARQUIVO_POSTADOS, sorted(postados))
+    salvar_indice_rodizio(indice)
+    return publicados
+
+
+# ---------------------------------------------------------------------------
 # Programa principal
 # ---------------------------------------------------------------------------
 
 def main():
-    modo_teste = "--teste" in sys.argv
+    # Grupo: py main.py --grupo eletronicos  (padrão: casa)
+    grupo = "casa"
+    for i, arg in enumerate(sys.argv):
+        if arg == "--grupo" and i + 1 < len(sys.argv):
+            grupo = sys.argv[i + 1]
+        elif arg.startswith("--grupo="):
+            grupo = arg.split("=", 1)[1]
+    _aplicar_grupo(grupo)
 
-    # Se o bot está parado no painel, não publica nada nas rodadas normais.
-    # O modo --teste continua funcionando, porque é um teste feito à mão.
-    if not modo_teste and not CONFIG["rodando"]:
-        print("O bot está parado no painel. Ligue ele no painel para voltar a publicar.")
+    modo_teste = "--teste" in sys.argv
+    modo_buscar = "--buscar" in sys.argv
+    modo_estatisticas = "--estatisticas" in sys.argv
+    modo_pausar = "--pausar-sem-venda" in sys.argv
+
+    if modo_estatisticas:
+        dias = 30
+        for arg in sys.argv:
+            if arg.startswith("--dias="):
+                try:
+                    dias = int(arg.split("=", 1)[1])
+                except ValueError:
+                    pass
+        est, erro = buscar_estatisticas(dias)
+        if erro:
+            print(f"Estatísticas: {erro}")
+        print(json.dumps(est, ensure_ascii=False, indent=2))
+        return
+
+    if modo_pausar:
+        pausou = aplicar_pausa_sem_venda()
+        print(f"{pausou} item(ns) pausado(s) por falta de venda.")
         return
 
     if modo_teste:
@@ -521,54 +1064,30 @@ def main():
             enviar_telegram(montar_mensagem(oferta))
         return
 
-    # Quantas ofertas desta vez? O número vem do painel.
-    limite = OFERTAS_POR_RODADA
-    postados = carregar_lista(ARQUIVO_POSTADOS)
-    ja_postados = set(postados)
+    if modo_buscar:
+        # Só busca e enche a lista de pendentes. Não publica nada,
+        # mesmo que o bot esteja parado ou rodando no painel.
+        print("Buscando ofertas na Shopee para aprovar (sem publicar)...")
+        resultado = buscar_e_encher_pendentes()
+        print(
+            f"A API devolveu {resultado['da_api']} ofertas, "
+            f"{resultado['filtradas']} passaram no filtro, "
+            f"{resultado['adicionados']} novas em Para aprovar, "
+            f"{resultado['ignorados']} ignoradas (duplicadas)."
+        )
+        return
 
-    publicadas = 0
+    # Modo normal: só publica do catálogo aprovado, em rodízio.
+    # Se o bot está parado no painel, não publica nada.
+    if not CONFIG["rodando"]:
+        print("O bot está parado no painel. Ligue ele no painel para voltar a publicar.")
+        return
 
-    # Primeiro: os itens que você adicionou à mão no painel (fila.json).
-    # Eles vão na ordem que você colocou. Depois de publicar, saem da fila.
-    fila = carregar_lista(ARQUIVO_FILA)
-    fila_restante = []
-    for oferta in fila:
-        if publicadas >= limite:
-            fila_restante.append(oferta)
-            continue
-        aprovadas = filtrar_ofertas([oferta])
-        if not aprovadas:
-            print(f"Item pulado (não passou no filtro): {oferta.get('nome', '')}")
-            fila_restante.append(oferta)
-            continue
-        oferta = aprovadas[0]
-        if chave_oferta(oferta) in ja_postados:
-            print(f"Item já publicado antes, pulando: {oferta.get('nome', '')}")
-            continue
-        if enviar_telegram(montar_mensagem(oferta)):
-            ja_postados.add(chave_oferta(oferta))
-            publicadas += 1
-        else:
-            # Se falhou, deixa na fila para tentar na próxima rodada.
-            fila_restante.append(oferta)
-    salvar_lista(ARQUIVO_FILA, fila_restante)
-    salvar_lista(ARQUIVO_POSTADOS, sorted(ja_postados))
-
-    # Depois: as ofertas da API da Shopee, se ainda sobrar vaga nesta rodada.
-    if publicadas < limite:
-        ofertas_api = filtrar_ofertas(buscar_ofertas_shopee())
-        for oferta in ofertas_api:
-            if publicadas >= limite:
-                break
-            if chave_oferta(oferta) in ja_postados:
-                continue
-            if enviar_telegram(montar_mensagem(oferta)):
-                ja_postados.add(chave_oferta(oferta))
-                publicadas += 1
-        salvar_lista(ARQUIVO_POSTADOS, sorted(ja_postados))
-
-    if publicadas == 0:
+    publicados = publicar_rodizio()
+    if not publicados:
         print("Nenhuma oferta aprovada para publicar nesta rodada.")
+    else:
+        print(f"{len(publicados)} oferta(s) publicada(s) nesta rodada.")
 
 
 if __name__ == "__main__":
