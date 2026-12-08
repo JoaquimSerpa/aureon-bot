@@ -17,9 +17,11 @@ Tudo vem das variáveis de ambiente, que você coloca no arquivo .env
 (veja o arquivo .env.example). O .env nunca vai para o GitHub.
 """
 
+import hashlib
 import json
 import os
 import sys
+import time
 import urllib.parse
 import urllib.request
 
@@ -148,21 +150,177 @@ def api_shopee_liberada():
 # 1) Buscar ofertas na Shopee
 # ---------------------------------------------------------------------------
 
+# Endpoint da API de afiliados da Shopee (Brasil, GraphQL).
+SHOPEE_ENDPOINT = "https://open-api.affiliate.shopee.com.br/graphql"
+
+# Categoria de nível 1 da Shopee -> nome que o bot usa no filtro.
+# 100636 é "Casa, Cozinha e Decoração" (confirmado na API).
+# Só entram aqui os códigos confirmados na API; o resto cai em "Outros"
+# e o filtro do bot descarta, em vez de inventar uma categoria.
+CATEGORIAS_SHOPEE = {
+    100636: "Casa, Cozinha e Decoração",
+}
+
+# Palavras de reserva, só se a busca por categoria falhar.
+# A API às vezes devolve erro 10000 ("System Error") para algumas
+# palavras — por isso cada tentativa é isolada e o erro não trava o bot.
+PALAVRAS_BUSCA = ["cozinha", "casa", "panela"]
+
+# Campos que pedimos à API em cada produto.
+_CAMPOS_OFERTA = (
+    "itemId shopId productName imageUrl priceMin priceMax "
+    "priceDiscountRate productLink offerLink commissionRate "
+    "sales ratingStar productCatIds"
+)
+
+
+def _chamar_api_shopee(consulta):
+    """
+    Faz uma chamada GraphQL assinada à API de afiliados da Shopee.
+
+    Assinatura oficial: SHA256(AppId + Timestamp + Payload + Secret),
+    enviada no cabeçalho Authorization. O Payload é o corpo JSON exato.
+    Devolve o dicionário "data" ou None, se der erro. O erro é impresso
+    de forma simples, sem mostrar credenciais.
+    """
+    corpo = json.dumps({"query": consulta}, ensure_ascii=False, separators=(",", ":"))
+    agora = str(int(time.time()))
+    assinatura = hashlib.sha256(
+        (SHOPEE_APP_ID + agora + corpo + SHOPEE_APP_SECRET).encode("utf-8")
+    ).hexdigest()
+    pedido = urllib.request.Request(
+        SHOPEE_ENDPOINT,
+        data=corpo.encode("utf-8"),
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": (
+                f"SHA256 Credential={SHOPEE_APP_ID}, "
+                f"Timestamp={agora}, Signature={assinatura}"
+            ),
+        },
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(pedido, timeout=30) as resposta:
+            dados = json.loads(resposta.read().decode("utf-8"))
+    except Exception as erro:  # noqa: BLE001 — mostrar o erro simples para o usuário
+        print(f"Erro ao falar com a API da Shopee: {erro}")
+        return None
+    erros = dados.get("errors")
+    if erros:
+        for erro in erros:
+            extensoes = erro.get("extensions") or {}
+            codigo = extensoes.get("code", "?")
+            print(f"A Shopee respondeu com erro {codigo}: {erro.get('message', '')}")
+        return None
+    return dados.get("data") or {}
+
+
+def _gerar_link_curto(link_produto):
+    """Gera um link curto de afiliado para um produto (generateShortLink)."""
+    consulta = (
+        "mutation { generateShortLink(input: { originUrl: "
+        f"{json.dumps(link_produto, ensure_ascii=False)}, subIds: [] }} "
+        "{ shortLink } }"
+    )
+    dados = _chamar_api_shopee(consulta)
+    if not dados:
+        return None
+    curto = (dados.get("generateShortLink") or {}).get("shortLink")
+    return curto or None
+
+
+def _converter_oferta(no):
+    """
+    Converte um produto da API para o formato interno do bot:
+    nome, categoria, preco_antigo, preco_novo, link_afiliado e vendidos.
+
+    A API não tem preço antigo direto: ele é estimado a partir do
+    desconto (preco_antigo = preco_novo / (1 - desconto/100)),
+    como a própria documentação dos SDKs recomenda.
+    """
+    try:
+        nome = str(no.get("productName") or "").strip()
+        preco_novo = float(no.get("priceMin") or 0)
+        if not nome or preco_novo <= 0:
+            return None
+        try:
+            desconto = float(no.get("priceDiscountRate") or 0)
+        except (TypeError, ValueError):
+            desconto = 0
+        if desconto > 0 and desconto < 100:
+            preco_antigo = round(preco_novo / (1 - desconto / 100), 2)
+        else:
+            preco_antigo = preco_novo
+        categorias = no.get("productCatIds") or []
+        categoria = "Outros"
+        for codigo in categorias:
+            if codigo in CATEGORIAS_SHOPEE:
+                categoria = CATEGORIAS_SHOPEE[codigo]
+                break
+        link = (no.get("offerLink") or "").strip()
+        if not link:
+            link_produto = (no.get("productLink") or "").strip()
+            if link_produto:
+                link = _gerar_link_curto(link_produto) or ""
+        if not link:
+            return None
+        try:
+            vendidos = int(no.get("sales") or 0)
+        except (TypeError, ValueError):
+            vendidos = 0
+        oferta = {
+            "nome": nome,
+            "categoria": categoria,
+            "preco_antigo": preco_antigo,
+            "preco_novo": preco_novo,
+            "link_afiliado": link,
+            "vendidos": vendidos,
+        }
+        imagem = (no.get("imageUrl") or "").strip()
+        if imagem:
+            oferta["imagem"] = imagem
+        return oferta
+    except (TypeError, ValueError):
+        return None
+
+
+def _buscar_por_categoria(codigo_categoria, limite=50):
+    """Busca os mais vendidos de uma categoria (sortType 2 = mais vendidos)."""
+    consulta = (
+        "query { productOfferV2(productCatId: "
+        f"{codigo_categoria}, sortType: 2, page: 1, limit: {limite}) "
+        f"{{ nodes {{ {_CAMPOS_OFERTA} }} pageInfo {{ hasNextPage }} }} }}"
+    )
+    dados = _chamar_api_shopee(consulta)
+    if not dados:
+        return []
+    return (dados.get("productOfferV2") or {}).get("nodes") or []
+
+
+def _buscar_por_palavra(palavra, limite=20):
+    """Busca produtos por palavra-chave, ordenados por mais vendidos."""
+    consulta = (
+        "query { productOfferV2(keyword: "
+        f"{json.dumps(palavra, ensure_ascii=False)}, sortType: 2, "
+        f"page: 1, limit: {limite}) "
+        f"{{ nodes {{ {_CAMPOS_OFERTA} }} pageInfo {{ hasNextPage }} }} }}"
+    )
+    dados = _chamar_api_shopee(consulta)
+    if not dados:
+        return []
+    return (dados.get("productOfferV2") or {}).get("nodes") or []
+
+
 def buscar_ofertas_shopee():
     """
-    Busca ofertas na Shopee pela Open API de afiliados.
+    Busca ofertas na Shopee pela Open API de afiliados (GraphQL).
 
-    ATENÇÃO — esta parte só funciona quando a Shopee liberar a API:
-    hoje o acesso está solicitado e aguardando liberação.
-
-    Quando liberar, é aqui que entra o código da chamada oficial:
-    - usar SHOPEE_APP_ID e SHOPEE_APP_SECRET para assinar a requisição
-      (a Shopee explica a assinatura na documentação da Open API);
-    - pedir produtos da categoria escolhida no painel;
-    - gerar o link de afiliado de cada produto aprovado.
-
-    Por enquanto, a função avisa que a API ainda não está liberada
-    e devolve uma lista vazia — o bot não inventa ofertas.
+    Primeiro tenta a busca por categoria da Shopee (productCatId),
+    que traz os mais vendidos da categoria escolhida no painel.
+    Se falhar, tenta as palavras de reserva, uma por uma.
+    Devolve ofertas no formato interno do bot. Se a API der erro
+    ou não trouxer nada, devolve lista vazia — o bot não inventa ofertas.
     """
     if not api_shopee_liberada():
         print("A API da Shopee ainda não foi liberada.")
@@ -170,14 +328,41 @@ def buscar_ofertas_shopee():
         print("e rode de novo. Para testar sem a API, use: python main.py --teste")
         return []
 
-    # TODO: quando a API liberar, colocar aqui a chamada real à Open API
-    # da Shopee, usando SHOPEE_APP_ID e SHOPEE_APP_SECRET.
-    # Cada item devolvido precisa ter: nome, categoria, preco_antigo,
-    # preco_novo e link_afiliado — no mesmo formato da oferta de exemplo.
-    raise NotImplementedError(
-        "API liberada, mas a chamada à Open API da Shopee ainda não foi "
-        "preenchida. Veja o TODO dentro de buscar_ofertas_shopee() em main.py."
-    )
+    ofertas = []
+    vistos = set()
+
+    def _adicionar(nos):
+        for no in nos:
+            try:
+                chave = (no.get("shopId"), no.get("itemId"))
+            except AttributeError:
+                continue
+            if chave in vistos:
+                continue
+            vistos.add(chave)
+            oferta = _converter_oferta(no)
+            if oferta:
+                ofertas.append(oferta)
+
+    # 1) Busca por categoria, quando a categoria do painel é conhecida.
+    codigo_categoria = None
+    for codigo, nome in CATEGORIAS_SHOPEE.items():
+        if nome == CATEGORIA:
+            codigo_categoria = codigo
+            break
+    if codigo_categoria is not None:
+        _adicionar(_buscar_por_categoria(codigo_categoria))
+
+    # 2) Reserva: busca por palavra, só se a busca por categoria
+    #    não trouxe nada (ou se a categoria não é conhecida).
+    if not ofertas:
+        for palavra in PALAVRAS_BUSCA:
+            _adicionar(_buscar_por_palavra(palavra))
+            if ofertas:
+                break
+
+    print(f"A API da Shopee devolveu {len(ofertas)} ofertas.")
+    return ofertas
 
 
 def oferta_de_exemplo():
