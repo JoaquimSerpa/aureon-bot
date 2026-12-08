@@ -231,14 +231,26 @@ def filtrar_ofertas(ofertas):
 # ---------------------------------------------------------------------------
 
 def montar_mensagem(oferta):
-    """Monta o texto que vai para o grupo, com preços, desconto e link."""
-    return (
+    """Monta o texto que vai para o grupo, com preços, desconto e link.
+
+    O Telegram aqui recebe só texto, então a foto do produto não vai
+    junto — só o nome, os preços, o desconto, quantos já venderam
+    (quando o painel conseguiu buscar esse dado) e o link.
+    """
+    texto = (
         "🔥 OFERTA!\n\n"
         f"🛒 {oferta['nome']}\n"
         f"💰 De R$ {oferta['preco_antigo']:.2f} por R$ {oferta['preco_novo']:.2f}\n"
-        f"📉 Desconto: {oferta['desconto']}% OFF\n\n"
-        f"👉 Compre aqui: {oferta['link_afiliado']}"
+        f"📉 Desconto: {oferta['desconto']}% OFF\n"
     )
+    vendidos = oferta.get("vendidos")
+    if vendidos is not None:
+        try:
+            texto += f"📦 Vendidos: {int(vendidos)}\n"
+        except (TypeError, ValueError):
+            pass
+    texto += f"\n👉 Compre aqui: {oferta['link_afiliado']}"
+    return texto
 
 
 # ---------------------------------------------------------------------------
