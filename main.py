@@ -348,38 +348,49 @@ def buscar_ofertas_shopee():
         print("e rode de novo. Para testar sem a API, use: python main.py --teste")
         return []
 
-    ofertas = []
-    vistos = set()
+    # A API da Shopee falha de vez em quando com erro 10000
+    # (System Error), mesmo com tudo certo. Por isso tentamos até
+    # 3 vezes, esperando 3 segundos entre elas, antes de desistir
+    # da rodada. Na maioria das vezes a 2ª tentativa já funciona.
+    for tentativa in range(1, 4):
+        ofertas = []
+        vistos = set()
 
-    def _adicionar(nos):
-        for no in nos:
-            try:
-                chave = (no.get("shopId"), no.get("itemId"))
-            except AttributeError:
-                continue
-            if chave in vistos:
-                continue
-            vistos.add(chave)
-            oferta = _converter_oferta(no)
-            if oferta:
-                ofertas.append(oferta)
+        def _adicionar(nos):
+            for no in nos:
+                try:
+                    chave = (no.get("shopId"), no.get("itemId"))
+                except AttributeError:
+                    continue
+                if chave in vistos:
+                    continue
+                vistos.add(chave)
+                oferta = _converter_oferta(no)
+                if oferta:
+                    ofertas.append(oferta)
 
-    # 1) Busca por categoria, quando a categoria do painel é conhecida.
-    codigo_categoria = None
-    for codigo, nome in CATEGORIAS_SHOPEE.items():
-        if nome == CATEGORIA:
-            codigo_categoria = codigo
-            break
-    if codigo_categoria is not None:
-        _adicionar(_buscar_por_categoria(codigo_categoria))
-
-    # 2) Reserva: busca por palavra, só se a busca por categoria
-    #    não trouxe nada (ou se a categoria não é conhecida).
-    if not ofertas:
-        for palavra in PALAVRAS_BUSCA:
-            _adicionar(_buscar_por_palavra(palavra))
-            if ofertas:
+        # 1) Busca por categoria, quando a categoria do painel é conhecida.
+        codigo_categoria = None
+        for codigo, nome in CATEGORIAS_SHOPEE.items():
+            if nome == CATEGORIA:
+                codigo_categoria = codigo
                 break
+        if codigo_categoria is not None:
+            _adicionar(_buscar_por_categoria(codigo_categoria))
+
+        # 2) Reserva: busca por palavra, só se a busca por categoria
+        #    não trouxe nada (ou se a categoria não é conhecida).
+        if not ofertas:
+            for palavra in PALAVRAS_BUSCA:
+                _adicionar(_buscar_por_palavra(palavra))
+                if ofertas:
+                    break
+
+        if ofertas:
+            break
+        if tentativa < 3:
+            print(f"Tentativa {tentativa} não trouxe ofertas. Tentando de novo em 3 segundos...")
+            time.sleep(3)
 
     print(f"A API da Shopee devolveu {len(ofertas)} ofertas.")
     return ofertas
