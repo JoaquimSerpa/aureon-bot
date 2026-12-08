@@ -28,6 +28,22 @@ O painel é uma página que abre no seu navegador, com botões grandes e bordas 
 - **Muda o desconto mínimo** (padrão 40%)
 - **Muda a categoria**
 - **Adiciona itens manualmente**, com nome, preço antigo, preço novo e link de afiliado
+- **Cola só o link de afiliado** e o painel busca o produto sozinho (veja abaixo)
+
+### Colar só o link de afiliado (novo)
+
+No painel, na parte de adicionar item manualmente, tem um campo **“Colar link de afiliado”**:
+
+1. Cole o link da Shopee (pode ser o link curto `s.shopee.com.br/...`).
+2. Clique em **Buscar produto**.
+3. O painel mostra uma prévia com a foto, o nome, o preço, o desconto e quantos já venderam — e já preenche os campos do formulário para você conferir e corrigir, se precisar.
+4. Clique em **Adicionar na fila**.
+
+Se o produto for de outra categoria, o painel avisa que ele não vai passar no filtro do bot, a menos que você mude a categoria. Se não houver preço antigo nem desconto, o painel avisa que o desconto fica 0% e não passa no filtro de 40% — nesse caso, preencha o preço antigo à mão, se o produto tiver desconto.
+
+> A Shopee às vezes bloqueia a leitura automática do produto. Nesse caso o painel avisa e você preenche os campos à mão, como antes. Nada é inventado: sem os dados da Shopee, o painel não cria nome nem preço.
+
+Exemplo testado: o link `https://s.shopee.com.br/qlfWPMPjZ` é de uma **Memória RAM Kingston Fury Renegade RGB, 256GB, DDR4** (loja Kabum), por **R$ 38.823,52** (R$ 36.823,52 no Pix). A categoria dela é **Computadores e Acessórios**, não Casa, Cozinha e Decoração, e ela não tinha preço antigo nem desconto — então ela **não seria publicada automaticamente** pelo bot, que só publica Casa, Cozinha e Decoração com 40% de desconto ou mais.
 - **Vê a fila manual** e remove itens dela
 - **Vê quantos itens já foram postados**
 
@@ -128,6 +144,7 @@ Com o tempo de **5 minutos no painel** e a tarefa repetindo a **cada 5 minutos**
 
 - Leitura das configurações pelo `.env`.
 - Painel de controle (`painel.py`) com ligar/desligar, tempo, desconto, categoria e fila manual.
+- Colar só o link de afiliado: o painel busca nome, foto, preço, desconto, vendidos e categoria na Shopee e já preenche o formulário (com aviso se a categoria não for a do bot ou se não houver desconto).
 - Filtro de categoria e desconto mínimo.
 - Mensagem da oferta com preços, desconto e link.
 - Envio no Telegram.
