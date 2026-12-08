@@ -13,7 +13,10 @@ Nenhum token ou senha aparece aqui. O token fica só no arquivo .env.
 import html
 import json
 import os
+import re
+import urllib.error
 import urllib.parse
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
@@ -90,6 +93,211 @@ def escapar(texto):
     return html.escape(str(texto), quote=True)
 
 
+# ---------------------------------------------------------------------------
+# Buscar um produto só pelo link de afiliado da Shopee
+# ---------------------------------------------------------------------------
+# Como funciona: o link curto (s.shopee.com.br/...) redireciona para a
+# página do produto, que tem o código da loja (shopid) e do item (itemid)
+# no endereço. Com esses dois códigos, a gente tenta a API pública da
+# Shopee (api/v4/item/get). Se a Shopee bloquear essa API, tenta ler os
+# dados direto da página do produto (og:title, og:image, preço).
+# A Shopee às vezes bloqueia a leitura automática (erro 403). Nesse caso,
+# o painel avisa e a pessoa preenche os campos à mão — nada é inventado.
+
+CABECALHOS_NAVEGADOR = {
+    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                  "(KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+    "Accept-Language": "pt-BR,pt;q=0.9",
+}
+
+
+def _baixar(url, cabecalhos=None, timeout=20):
+    """Baixa uma URL como se fosse um navegador e devolve (texto, url_final)."""
+    cabecalhos = dict(CABECALHOS_NAVEGADOR)
+    if cabecalhos:
+        cabecalhos.update(cabecalhos)
+    pedido = urllib.request.Request(url, headers=cabecalhos)
+    with urllib.request.urlopen(pedido, timeout=timeout) as resposta:
+        corpo = resposta.read().decode("utf-8", errors="ignore")
+        return corpo, resposta.geturl()
+
+
+def _extrair_ids(url):
+    """Tira shopid e itemid de um endereço da Shopee."""
+    # Formatos: /product/<shopid>/<itemid>, /<slug>/<shopid>/<itemid>,
+    # /i.<shopid>.<itemid> e ?shopid=...&itemid=...
+    padroes = [
+        r"/product/(\d+)/(\d+)",
+        r"/i\.(\d+)\.(\d+)",
+        r"/[^/?]+\/(\d{6,})/(\d{6,})",
+        r"[?&]shopid=(\d+)[^&]*[?&]itemid=(\d+)",
+    ]
+    for padrao in padroes:
+        achado = re.search(padrao, url)
+        if achado:
+            return achado.group(1), achado.group(2)
+    return None, None
+
+
+def _preco_shopee(valor):
+    """A API da Shopee devolve o preço em centavos x 1000 (ex.: 3882352000)."""
+    try:
+        preco = float(valor) / 100000
+    except (TypeError, ValueError):
+        return None
+    return round(preco, 2) if preco > 0 else None
+
+
+def _imagem_shopee(imagem):
+    """Monta o endereço completo da foto do produto."""
+    if not imagem:
+        return None
+    imagem = str(imagem).strip()
+    if imagem.startswith("http"):
+        return imagem
+    return "https://down-br.img.susercontent.com/file/" + imagem.lstrip("/")
+
+
+def _texto_da_pagina(texto, padrao):
+    """Pega o primeiro valor de um padrão (og:title, og:image, etc.)."""
+    achado = re.search(padrao, texto, re.IGNORECASE)
+    if achado:
+        return html.unescape(achado.group(1)).strip()
+    return None
+
+
+def _preco_do_texto(texto):
+    """Acha um preço no texto da página, tipo R$ 1.234,56."""
+    achado = re.search(r"R\$\s*([\d\.]+,\d{2})", texto)
+    if not achado:
+        return None
+    try:
+        return float(achado.group(1).replace(".", "").replace(",", "."))
+    except ValueError:
+        return None
+
+
+def buscar_produto_shopee(link):
+    """Busca os dados de um produto só pelo link de afiliado da Shopee.
+
+    Devolve um dicionário com nome, imagem, preco_novo, preco_antigo,
+    desconto, vendidos, categoria, link_afiliado, shopid e itemid.
+    Se não der para ler o produto, levanta ValueError com a mensagem
+    em português para mostrar no painel.
+    """
+    link = (link or "").strip()
+    if not link:
+        raise ValueError("Cole o link de afiliado da Shopee.")
+    if "shopee.com.br" not in link:
+        raise ValueError("Esse link não parece ser da Shopee. Cole um link da Shopee (s.shopee.com.br ou shopee.com.br).")
+
+    # 1) Segue o redirecionamento do link curto até a página do produto.
+    try:
+        _corpo, url_final = _baixar(link)
+    except urllib.error.HTTPError as erro:
+        raise ValueError(f"A Shopee respondeu com erro {erro.code} ao abrir o link. Tente de novo ou preencha os campos à mão.")
+    except Exception:
+        raise ValueError("Não consegui abrir esse link. Confira se o link está certo e se a internet está funcionando, ou preencha os campos à mão.")
+
+    shopid, itemid = _extrair_ids(url_final)
+    if not shopid or not itemid:
+        raise ValueError("Não consegui encontrar o produto nesse link. Confira se o link abre a página de um produto na Shopee, ou preencha os campos à mão.")
+
+    url_produto = f"https://shopee.com.br/product/{shopid}/{itemid}"
+
+    # 2) Tenta a API pública da Shopee com os códigos do produto.
+    cabecalhos_api = dict(CABECALHOS_NAVEGADOR)
+    cabecalhos_api.update({
+        "Accept": "application/json, text/plain, */*",
+        "Referer": url_produto,
+        "X-Requested-With": "XMLHttpRequest",
+    })
+    for caminho_api in ("api/v4/item/get", "api/v4/pdp/get"):
+        url_api = f"https://shopee.com.br/{caminho_api}?itemid={itemid}&shopid={shopid}"
+        try:
+            corpo, _ = _baixar(url_api, cabecalhos_api)
+            dados = json.loads(corpo).get("data") or {}
+        except Exception:
+            continue
+        nome = (dados.get("name") or "").strip()
+        if not nome:
+            continue
+        imagens = dados.get("images") or []
+        imagem = _imagem_shopee(imagens[0] if imagens else dados.get("image"))
+        preco_novo = _preco_shopee(dados.get("price") or dados.get("price_min"))
+        preco_antigo = None
+        for campo in ("price_before_discount", "original_price", "price_max"):
+            preco_antigo = _preco_shopee(dados.get(campo))
+            if preco_antigo and preco_novo and preco_antigo > preco_novo:
+                break
+            preco_antigo = None
+        vendidos = dados.get("historical_sold")
+        try:
+            vendidos = int(vendidos) if vendidos is not None else None
+        except (TypeError, ValueError):
+            vendidos = None
+        categorias = dados.get("categories") or []
+        categoria = None
+        if categorias:
+            nomes = [str(c.get("display_name") or c.get("name") or "").strip()
+                     for c in categorias if isinstance(c, dict)]
+            nomes = [n for n in nomes if n]
+            categoria = " > ".join(nomes) if nomes else None
+        desconto = None
+        if preco_antigo and preco_novo and preco_antigo > preco_novo:
+            desconto = round((1 - preco_novo / preco_antigo) * 100)
+        return {
+            "nome": nome,
+            "imagem": imagem,
+            "preco_novo": preco_novo,
+            "preco_antigo": preco_antigo,
+            "desconto": desconto,
+            "vendidos": vendidos,
+            "categoria": categoria,
+            "link_afiliado": link,
+            "shopid": shopid,
+            "itemid": itemid,
+        }
+
+    # 3) Se a API falhou (a Shopee bloqueia às vezes, erro 403), tenta
+    # ler os dados direto da página do produto.
+    try:
+        corpo, _ = _baixar(url_produto)
+    except Exception:
+        corpo = ""
+    if corpo:
+        nome = (_texto_da_pagina(corpo, r'<meta[^>]+property="og:title"[^>]+content="([^"]+)"')
+                or _texto_da_pagina(corpo, r'<meta[^>]+content="([^"]+)"[^>]+property="og:title"')
+                or _texto_da_pagina(corpo, r"<title>([^<]+)</title>"))
+        imagem = (_texto_da_pagina(corpo, r'<meta[^>]+property="og:image"[^>]+content="([^"]+)"')
+                  or _texto_da_pagina(corpo, r'<meta[^>]+content="([^"]+)"[^>]+property="og:image"'))
+        preco_novo = _preco_do_texto(corpo)
+        vendidos = None
+        achado_vendidos = re.search(r"historical_sold[^0-9]{0,5}(\d+)", corpo)
+        if achado_vendidos:
+            vendidos = int(achado_vendidos.group(1))
+        if nome:
+            nome = nome.replace(" | Shopee Brasil", "").replace(" | Shopee", "").strip()
+            return {
+                "nome": nome,
+                "imagem": imagem,
+                "preco_novo": preco_novo,
+                "preco_antigo": None,
+                "desconto": None,
+                "vendidos": vendidos,
+                "categoria": None,
+                "link_afiliado": link,
+                "shopid": shopid,
+                "itemid": itemid,
+            }
+
+    raise ValueError(
+        "A Shopee bloqueou a leitura automática desse produto. "
+        "O link está certo, mas a Shopee não deixou o painel ler nome e preço. "
+        "Preencha os campos abaixo à mão — o nome, os preços e o link."
+    )
+
+
 def pagina(mensagem=""):
     """Monta a página do painel, com as configurações atuais."""
     config = carregar_config()
@@ -104,11 +312,18 @@ def pagina(mensagem=""):
     if fila:
         itens_html = ""
         for i, item in enumerate(fila):
+            foto = ""
+            if item.get("imagem"):
+                foto = f'<img src="{escapar(item.get("imagem", ""))}" alt="">'
+            vendidos_txt = ""
+            if item.get("vendidos") is not None:
+                vendidos_txt = f" · {escapar(item.get('vendidos'))} vendidos"
             itens_html += f"""
             <li class="item-fila">
+              {foto}
               <div>
                 <strong>{escapar(item.get("nome", ""))}</strong><br>
-                <span class="muted">De R$ {escapar(item.get("preco_antigo", ""))} por R$ {escapar(item.get("preco_novo", ""))} · {escapar(item.get("categoria", ""))}</span>
+                <span class="muted">De R$ {escapar(item.get("preco_antigo", ""))} por R$ {escapar(item.get("preco_novo", ""))} · {escapar(item.get("categoria", ""))}{vendidos_txt}</span>
               </div>
               <form method="post" action="/remover">
                 <input type="hidden" name="indice" value="{i}">
@@ -166,6 +381,14 @@ def pagina(mensagem=""):
   .btn-limpar {{ background: #f3f4f6; color: #374151; padding: 10px 16px; font-size: 14px; }}
   .aviso {{ background: #dcfce7; color: #166534; border-radius: 14px; padding: 14px; margin-bottom: 18px; font-weight: bold; text-align: center; }}
   .muted {{ color: #6b7280; }}
+  .aviso-erro {{ background: #fee2e2; color: #991b1b; border-radius: 14px; padding: 14px; margin-bottom: 18px; font-weight: bold; text-align: center; }}
+  .previa {{ display: flex; gap: 14px; background: #f9fafb; border-radius: 16px; padding: 14px; margin-top: 14px; align-items: flex-start; }}
+  .previa img {{ width: 110px; height: 110px; object-fit: cover; border-radius: 14px; background: #e5e7eb; }}
+  .previa .preco {{ font-size: 20px; font-weight: bold; color: #16a34a; }}
+  .previa .preco-antigo {{ text-decoration: line-through; color: #6b7280; }}
+  .alerta {{ background: #fef3c7; color: #92400e; border-radius: 14px; padding: 12px 14px; margin-top: 10px; }}
+  .btn-buscar {{ background: #7c3aed; color: white; width: 100%; padding: 14px; margin-top: 12px; }}
+  .item-fila img {{ width: 48px; height: 48px; object-fit: cover; border-radius: 12px; }}
   .item-fila {{ display: flex; justify-content: space-between; align-items: center; gap: 12px; background: #f9fafb; border-radius: 14px; padding: 12px 14px; margin-bottom: 10px; list-style: none; }}
   ul.fila {{ padding: 0; margin: 0; }}
   .numeros {{ display: flex; gap: 12px; flex-wrap: wrap; }}
@@ -222,7 +445,13 @@ def pagina(mensagem=""):
 
     <div class="cartao">
       <h2>➕ Adicionar item manualmente</h2>
-      <p class="muted">Itens daqui vão primeiro, na ordem, antes das ofertas da Shopee.</p>
+      <p class="muted">Cole só o link de afiliado e o painel busca o produto sozinho. Se não der para buscar, preencha os campos abaixo à mão.</p>
+
+      <label for="link_busca">🔗 Colar link de afiliado</label>
+      <input id="link_busca" placeholder="Ex.: https://s.shopee.com.br/..." autocomplete="off">
+      <button class="btn btn-buscar" type="button" onclick="buscarProduto()">🔍 Buscar produto</button>
+      <div id="resultado_busca"></div>
+
       <form method="post" action="/adicionar">
         <label for="nome">Nome do produto</label>
         <input id="nome" name="nome" placeholder="Ex.: Air Fryer 4L" required>
@@ -239,6 +468,9 @@ def pagina(mensagem=""):
         <label for="categoria_item">Categoria</label>
         <input id="categoria_item" name="categoria_item" value="{escapar(config.get("categoria", ""))}">
 
+        <input type="hidden" id="vendidos" name="vendidos" value="">
+        <input type="hidden" id="imagem" name="imagem" value="">
+
         <button class="btn btn-adicionar" type="submit">➕ Adicionar na fila</button>
       </form>
     </div>
@@ -250,6 +482,71 @@ def pagina(mensagem=""):
 
     <p class="muted" style="text-align: center;">Para rodar sozinho a cada 5 minutos, use o Agendador de Tarefas do Windows com o comando <strong>py main.py</strong> na pasta do bot. Veja o README.md.</p>
   </div>
+<script>
+  var CATEGORIA_BOT = {json.dumps(config.get("categoria", ""), ensure_ascii=False)};
+  var DESCONTO_MINIMO = {int(config.get("desconto_minimo", 40))};
+
+  function formatarPreco(valor) {{
+    if (valor === null || valor === undefined || valor === "") return "";
+    return Number(valor).toFixed(2).replace(".", ",");
+  }}
+
+  function textoSeguro(texto) {{
+    var div = document.createElement("div");
+    div.textContent = texto || "";
+    return div.innerHTML;
+  }}
+
+  async function buscarProduto() {{
+    var link = document.getElementById("link_busca").value.trim();
+    var caixa = document.getElementById("resultado_busca");
+    if (!link) {{
+      caixa.innerHTML = '<div class="aviso-erro">Cole o link de afiliado primeiro.</div>';
+      return;
+    }}
+    caixa.innerHTML = '<p class="muted">🔍 Buscando o produto na Shopee...</p>';
+    try {{
+      var resposta = await fetch("/buscar-produto", {{
+        method: "POST",
+        headers: {{ "Content-Type": "application/json" }},
+        body: JSON.stringify({{ link: link }})
+      }});
+      var dados = await resposta.json();
+      if (!dados.ok) {{
+        caixa.innerHTML = '<div class="aviso-erro">' + textoSeguro(dados.erro || "Não consegui buscar esse produto.") + '</div>';
+        return;
+      }}
+      // Preenche os campos para a pessoa conferir e corrigir, se precisar.
+      document.getElementById("nome").value = dados.nome || "";
+      document.getElementById("preco_novo").value = formatarPreco(dados.preco_novo);
+      document.getElementById("preco_antigo").value = formatarPreco(dados.preco_antigo !== null && dados.preco_antigo !== undefined ? dados.preco_antigo : dados.preco_novo);
+      document.getElementById("link_afiliado").value = dados.link_afiliado || link;
+      if (dados.categoria) document.getElementById("categoria_item").value = dados.categoria;
+      document.getElementById("vendidos").value = (dados.vendidos !== null && dados.vendidos !== undefined) ? dados.vendidos : "";
+      document.getElementById("imagem").value = dados.imagem || "";
+
+      var htmlPrevia = '<div class="previa">';
+      if (dados.imagem) htmlPrevia += '<img src="' + textoSeguro(dados.imagem) + '" alt="Foto do produto">';
+      htmlPrevia += '<div><strong>' + textoSeguro(dados.nome) + '</strong><br>';
+      if (dados.preco_antigo) htmlPrevia += '<span class="preco-antigo">De R$ ' + formatarPreco(dados.preco_antigo) + '</span> ';
+      if (dados.preco_novo) htmlPrevia += '<span class="preco">R$ ' + formatarPreco(dados.preco_novo) + '</span><br>';
+      if (dados.desconto !== null && dados.desconto !== undefined) htmlPrevia += '📉 Desconto: ' + dados.desconto + '% OFF<br>';
+      if (dados.vendidos !== null && dados.vendidos !== undefined) htmlPrevia += '📦 Vendidos: ' + dados.vendidos + '<br>';
+      if (dados.categoria) htmlPrevia += '🏷️ Categoria: ' + textoSeguro(dados.categoria) + '<br>';
+      htmlPrevia += '<small>Confira os dados e corrija no formulário, se precisar.</small></div></div>';
+
+      if (dados.categoria && CATEGORIA_BOT && dados.categoria.indexOf(CATEGORIA_BOT) === -1 && CATEGORIA_BOT.indexOf(dados.categoria) === -1) {{
+        htmlPrevia += '<div class="alerta">⚠️ Este produto é da categoria <strong>' + textoSeguro(dados.categoria) + '</strong>, diferente da categoria do bot (<strong>' + textoSeguro(CATEGORIA_BOT) + '</strong>). Ele não vai passar no filtro, a menos que você mude a categoria no formulário acima ou nas configurações do bot.</div>';
+      }}
+      if (dados.desconto === null || dados.desconto === undefined || dados.desconto === 0) {{
+        htmlPrevia += '<div class="alerta">⚠️ Não encontrei preço antigo nem desconto para este produto. O desconto vai ficar 0% e ele não vai passar no filtro de ' + DESCONTO_MINIMO + '%. Se o produto tem desconto, preencha o preço antigo à mão no formulário.</div>';
+      }}
+      caixa.innerHTML = htmlPrevia;
+    }} catch (erro) {{
+      caixa.innerHTML = '<div class="aviso-erro">Não consegui buscar esse produto. Preencha os campos abaixo à mão.</div>';
+    }}
+  }}
+</script>
 </body>
 </html>"""
 
@@ -277,6 +574,14 @@ class Painel(BaseHTTPRequestHandler):
         self.send_header("Location", destino)
         self.end_headers()
 
+    def _responder_json(self, dados, codigo=200):
+        corpo = json.dumps(dados, ensure_ascii=False).encode("utf-8")
+        self.send_response(codigo)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(corpo)))
+        self.end_headers()
+        self.wfile.write(corpo)
+
     def do_GET(self):
         if self.path.startswith("/api/status"):
             config = carregar_config()
@@ -302,6 +607,25 @@ class Painel(BaseHTTPRequestHandler):
         self._responder_pagina(mensagem)
 
     def do_POST(self):
+        # Busca de produto: recebe JSON {link} e devolve JSON com os dados.
+        if self.path == "/buscar-produto":
+            try:
+                tamanho = int(self.headers.get("Content-Length", 0) or 0)
+                corpo = self.rfile.read(tamanho).decode("utf-8", errors="ignore")
+                dados = json.loads(corpo) if corpo.strip() else {}
+            except (ValueError, json.JSONDecodeError):
+                self._responder_json({"ok": False, "erro": "Link inválido. Cole o link de afiliado da Shopee."}, 400)
+                return
+            try:
+                produto = buscar_produto_shopee(dados.get("link", ""))
+                produto["ok"] = True
+                self._responder_json(produto)
+            except ValueError as erro:
+                self._responder_json({"ok": False, "erro": str(erro)}, 400)
+            except Exception:
+                self._responder_json({"ok": False, "erro": "Não consegui buscar esse produto. Preencha os campos à mão."}, 400)
+            return
+
         dados = self._ler_formulario()
         # Pega o primeiro valor de cada campo do formulário.
         campo = {chave: valores[0] for chave, valores in dados.items()}
@@ -341,6 +665,14 @@ class Painel(BaseHTTPRequestHandler):
                 "preco_novo": numero(campo.get("preco_novo"), 0),
                 "link_afiliado": campo.get("link_afiliado", "").strip(),
             }
+            try:
+                vendidos = int(float(str(campo.get("vendidos", "")).strip()))
+                if vendidos >= 0:
+                    item["vendidos"] = vendidos
+            except (TypeError, ValueError):
+                pass
+            if campo.get("imagem", "").strip():
+                item["imagem"] = campo.get("imagem", "").strip()
             if item["nome"] and item["link_afiliado"] and item["preco_antigo"] > 0:
                 fila.append(item)
                 salvar_lista(ARQUIVO_FILA, fila)
