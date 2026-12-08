@@ -10,9 +10,47 @@ Bot do Telegram que divulga ofertas da Shopee no grupo **GRUPO TESTE**.
 ## Como funciona
 
 1. O bot busca ofertas na Shopee.
-2. Filtra só Casa, Cozinha e Decoração, com 40% de desconto ou mais.
-3. Monta a mensagem com nome do produto, preço antigo, preço novo, desconto e link de afiliado.
-4. Envia a mensagem no grupo do Telegram.
+2. Primeiro publica os itens que você colocou à mão no painel.
+3. Depois publica as ofertas da API da Shopee.
+4. Filtra só a categoria que você escolheu, com o desconto mínimo que você escolheu.
+5. Monta a mensagem com nome do produto, preço antigo, preço novo, desconto e link de afiliado.
+6. Envia a mensagem no grupo do Telegram.
+
+Você não precisa mexer no código para mudar nada. Tudo se muda no painel.
+
+## O painel de controle (o jeito fácil)
+
+O painel é uma página que abre no seu navegador, com botões grandes e bordas arredondadas. Por ele você:
+
+- **Liga e desliga o bot** (botão Começar a rodar / Parar o bot)
+- **Muda o tempo entre uma mensagem e outra** (em minutos, padrão 5)
+- **Muda quantas ofertas por rodada** (padrão 1)
+- **Muda o desconto mínimo** (padrão 40%)
+- **Muda a categoria**
+- **Adiciona itens manualmente**, com nome, preço antigo, preço novo e link de afiliado
+- **Vê a fila manual** e remove itens dela
+- **Vê quantos itens já foram postados**
+
+### Como abrir o painel
+
+1. Abra o terminal na pasta do bot.
+2. Rode:
+
+```bash
+py painel.py
+```
+
+3. Abra no navegador:
+
+```
+http://localhost:8000
+```
+
+4. Para fechar o painel, volte no terminal e aperte **Ctrl + C**.
+
+O que você muda no painel fica salvo nos arquivos `config.json` e `fila.json`, na mesma pasta. O `main.py` lê esses arquivos toda vez que roda. O arquivo `posted.json` guarda o que já foi publicado, para o bot não repetir a mesma oferta.
+
+> O painel só funciona no seu computador. Não tem token nem senha nele.
 
 ## O que precisa para rodar
 
@@ -28,6 +66,8 @@ Bot do Telegram que divulga ofertas da Shopee no grupo **GRUPO TESTE**.
 ```bash
 cp .env.example .env
 ```
+
+No Windows, pode copiar o arquivo no Explorador e renomear para `.env`.
 
 2. Abra o `.env` e preencha:
 
@@ -45,32 +85,54 @@ Deixe `SHOPEE_APP_ID` e `SHOPEE_APP_SECRET` vazios enquanto a API não liberar.
 ### Como descobrir o ID do grupo (TELEGRAM_CHAT_ID)
 
 1. Com o bot já no grupo como admin, mande qualquer mensagem no grupo.
-2. No navegador, abra: `https://api.telegram.org/botSEU_TOKEN/getUpdates`
-3. Procure o `"chat":{"id": -100...}` do grupo. Esse número (com o sinal de menos) é o `TELEGRAM_CHAT_ID`.
+2. Adicione o bot `@getmyid_bot` no grupo e mande `/myid` marcando ele.
+3. Ele responde com o ID do grupo (o número com o sinal de menos, começando com `-100...`). Esse é o `TELEGRAM_CHAT_ID`.
 
-## Como rodar
+## Como rodar o bot
 
 Testar sem a API da Shopee (publica uma oferta de exemplo no grupo):
 
 ```bash
-python main.py --teste
+py main.py --teste
 ```
 
-Rodar de verdade (só funciona quando a API da Shopee liberar):
+Rodar de verdade (publica os itens da fila manual e, quando a API liberar, as ofertas da Shopee):
 
 ```bash
-python main.py
+py main.py
 ```
+
+Cada vez que roda, o bot publica só o número de ofertas que está no painel (padrão 1 por rodada). Se o bot estiver parado no painel, ele não publica nada. O modo `--teste` continua funcionando, porque é um teste feito à mão.
+
+## Deixar rodando sozinho a cada 5 minutos (Windows)
+
+O bot sozinho não fica ligado o tempo todo. Quem faz ele rodar de tempos em tempos é o **Agendador de Tarefas do Windows**:
+
+1. Abra o **Agendador de Tarefas** no Windows.
+2. Clique em **Criar Tarefa Básica**.
+3. Nome: `Aureon Bot`.
+4. Gatilho: **Diariamente**, e marque **Repetir a tarefa a cada 5 minutos**, até o fim do dia.
+5. Ação: **Iniciar um programa**.
+   - Programa: `py`
+   - Argumentos: `main.py`
+   - Iniciar em: a pasta onde está o `main.py` (por exemplo, `B:\Downloads\aureon-bot-main\aureon-bot-main`).
+6. Salve a tarefa.
+
+Com o tempo de **5 minutos no painel** e a tarefa repetindo a **cada 5 minutos**, o bot publica 1 oferta a cada 5 minutos — 12 por hora. Para mudar o tempo, mude nos dois lugares: no painel e no Agendador de Tarefas.
+
+> O computador precisa estar ligado para a tarefa rodar. Se o bot estiver parado no painel, a tarefa roda mas não publica nada.
 
 ## O que já funciona e o que falta
 
 **Já pronto:**
 
 - Leitura das configurações pelo `.env`.
-- Filtro de categoria e desconto mínimo de 40%.
+- Painel de controle (`painel.py`) com ligar/desligar, tempo, desconto, categoria e fila manual.
+- Filtro de categoria e desconto mínimo.
 - Mensagem da oferta com preços, desconto e link.
 - Envio no Telegram.
 - Modo de teste (`--teste`), que publica uma oferta de exemplo sem precisar da API.
+- Controle para não repetir ofertas já publicadas (`posted.json`).
 
 **Só quando a API da Shopee liberar:**
 
@@ -79,6 +141,10 @@ python main.py
 ## Arquivos
 
 - `main.py` — o código do bot.
+- `painel.py` — o painel de controle (abre em http://localhost:8000).
+- `config.json` — as configurações que você muda no painel (local, não vai para o GitHub).
+- `fila.json` — os itens que você adicionou à mão no painel (local, não vai para o GitHub).
+- `posted.json` — o que já foi publicado, para não repetir (local, não vai para o GitHub).
 - `.env.example` — modelo do arquivo de configuração (sem valores reais).
-- `.gitignore` — impede que o `.env` vá para o GitHub.
+- `.gitignore` — impede que o `.env` e os arquivos locais vão para o GitHub.
 - `README.md` — este arquivo.

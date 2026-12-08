@@ -3,8 +3,14 @@ Aureon Bot — bot do Telegram que divulga ofertas da Shopee.
 
 O que ele faz, em poucas palavras:
 1. Busca ofertas na Shopee (pela API de afiliados, quando ela liberar).
-2. Filtra só Casa, Cozinha e Decoração, com 40% de desconto ou mais.
-3. Monta a mensagem da oferta e envia no grupo do Telegram.
+2. Primeiro publica os itens que você colocou à mão no painel (fila.json).
+3. Depois publica as ofertas da API.
+4. Filtra só a categoria que você escolheu, com o desconto mínimo que
+   você escolheu no painel.
+5. Monta a mensagem da oferta e envia no grupo do Telegram.
+
+Tudo que você muda no painel fica salvo em config.json, fila.json
+e posted.json. Você não precisa mexer neste código para mudar nada.
 
 Segurança: nenhum token ou senha fica neste código.
 Tudo vem das variáveis de ambiente, que você coloca no arquivo .env
@@ -18,7 +24,94 @@ import urllib.parse
 import urllib.request
 
 # ---------------------------------------------------------------------------
-# Configuração — tudo vem do .env, nada fica fixo no código
+# Arquivos de configuração — são eles que o painel muda para você
+# ---------------------------------------------------------------------------
+
+# Pasta onde estão os arquivos (a mesma pasta deste código).
+PASTA = os.path.dirname(os.path.abspath(__file__))
+ARQUIVO_CONFIG = os.path.join(PASTA, "config.json")
+ARQUIVO_FILA = os.path.join(PASTA, "fila.json")
+ARQUIVO_POSTADOS = os.path.join(PASTA, "posted.json")
+
+# Valores padrão, usados se o config.json não existir ou estiver incompleto.
+PADRAO = {
+    "categoria": "Casa, Cozinha e Decoração",
+    "desconto_minimo": 40,
+    "intervalo_minutos": 5,
+    "ofertas_por_rodada": 1,
+    "rodando": True,
+}
+
+
+def carregar_config():
+    """Lê o config.json. Se faltar alguma coisa, usa o valor padrão."""
+    config = dict(PADRAO)
+    try:
+        with open(ARQUIVO_CONFIG, encoding="utf-8") as arquivo:
+            dados = json.load(arquivo)
+        if isinstance(dados, dict):
+            for chave, valor in dados.items():
+                if chave in config:
+                    config[chave] = valor
+    except (FileNotFoundError, json.JSONDecodeError):
+        # Sem config.json, usa os padrões. Não é erro.
+        pass
+    # Garante números válidos, mesmo se alguém digitar errado no arquivo.
+    try:
+        config["desconto_minimo"] = int(config["desconto_minimo"])
+    except (TypeError, ValueError):
+        config["desconto_minimo"] = PADRAO["desconto_minimo"]
+    try:
+        config["intervalo_minutos"] = int(config["intervalo_minutos"])
+    except (TypeError, ValueError):
+        config["intervalo_minutos"] = PADRAO["intervalo_minutos"]
+    try:
+        config["ofertas_por_rodada"] = int(config["ofertas_por_rodada"])
+    except (TypeError, ValueError):
+        config["ofertas_por_rodada"] = PADRAO["ofertas_por_rodada"]
+    if config["ofertas_por_rodada"] < 1:
+        config["ofertas_por_rodada"] = 1
+    if config["ofertas_por_rodada"] > 20:
+        config["ofertas_por_rodada"] = 20
+    if config["intervalo_minutos"] < 1:
+        config["intervalo_minutos"] = 1
+    config["rodando"] = bool(config["rodando"])
+    return config
+
+
+def carregar_lista(caminho):
+    """Lê uma lista de um arquivo .json. Se não existir, devolve lista vazia."""
+    try:
+        with open(caminho, encoding="utf-8") as arquivo:
+            dados = json.load(arquivo)
+        if isinstance(dados, list):
+            return dados
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+    return []
+
+
+def salvar_lista(caminho, lista):
+    """Salva uma lista num arquivo .json, em português e fácil de ler."""
+    with open(caminho, "w", encoding="utf-8") as arquivo:
+        json.dump(lista, arquivo, ensure_ascii=False, indent=2)
+
+
+def chave_oferta(oferta):
+    """Cria uma chave única da oferta (nome + link) para não repetir."""
+    nome = str(oferta.get("nome", "")).strip().lower()
+    link = str(oferta.get("link_afiliado", "")).strip()
+    return nome + "|" + link
+
+
+# Configuração lida do painel (config.json). É lida quando o bot começa.
+CONFIG = carregar_config()
+CATEGORIA = CONFIG["categoria"]
+DESCONTO_MINIMO = CONFIG["desconto_minimo"]
+OFERTAS_POR_RODADA = CONFIG["ofertas_por_rodada"]
+
+# ---------------------------------------------------------------------------
+# Configuração do Telegram e da Shopee — tudo vem do .env
 # ---------------------------------------------------------------------------
 
 # Carrega o arquivo .env (se existir) sem precisar instalar nada.
@@ -41,10 +134,6 @@ TELEGRAM_BOT_TOKEN = _pegar_config("TELEGRAM_BOT_TOKEN")
 TELEGRAM_CHAT_ID = _pegar_config("TELEGRAM_CHAT_ID")
 SHOPEE_APP_ID = _pegar_config("SHOPEE_APP_ID")
 SHOPEE_APP_SECRET = _pegar_config("SHOPEE_APP_SECRET")
-
-# Regras do projeto (combinadas com o Joaquim)
-CATEGORIA = "Casa, Cozinha e Decoração"
-DESCONTO_MINIMO = 40  # só publica com 40% de desconto ou mais
 
 # Valores que ainda são só exemplo — troque quando a API liberar.
 PLACEHOLDERS = {"", "SEU_TOKEN_AQUI", "SEU_CHAT_ID_AQUI", "SEU_APP_ID_AQUI", "SEU_APP_SECRET_AQUI"}
@@ -69,7 +158,7 @@ def buscar_ofertas_shopee():
     Quando liberar, é aqui que entra o código da chamada oficial:
     - usar SHOPEE_APP_ID e SHOPEE_APP_SECRET para assinar a requisição
       (a Shopee explica a assinatura na documentação da Open API);
-    - pedir produtos da categoria Casa, Cozinha e Decoração;
+    - pedir produtos da categoria escolhida no painel;
     - gerar o link de afiliado de cada produto aprovado.
 
     Por enquanto, a função avisa que a API ainda não está liberada
@@ -106,7 +195,7 @@ def oferta_de_exemplo():
 
 
 # ---------------------------------------------------------------------------
-# 2) Filtrar: só a categoria certa e desconto de 40% ou mais
+# 2) Filtrar: só a categoria certa e desconto mínimo ou mais
 # ---------------------------------------------------------------------------
 
 def desconto_percentual(oferta):
@@ -121,13 +210,16 @@ def desconto_percentual(oferta):
 def filtrar_ofertas(ofertas):
     """
     Mantém só as ofertas que passam nas duas regras:
-    - categoria é Casa, Cozinha e Decoração
-    - desconto é 40% ou mais
+    - categoria é a que você escolheu no painel
+    - desconto é o mínimo que você escolheu no painel, ou mais
     E anota o desconto calculado em cada oferta aprovada.
     """
     aprovadas = []
     for oferta in ofertas:
-        desconto = desconto_percentual(oferta)
+        try:
+            desconto = desconto_percentual(oferta)
+        except (KeyError, TypeError, ValueError):
+            continue
         if oferta.get("categoria") == CATEGORIA and desconto >= DESCONTO_MINIMO:
             oferta["desconto"] = desconto
             aprovadas.append(oferta)
@@ -139,7 +231,7 @@ def filtrar_ofertas(ofertas):
 # ---------------------------------------------------------------------------
 
 def montar_mensagem(oferta):
-    """Monta o texto que vai para o grupo, com preços e link."""
+    """Monta o texto que vai para o grupo, com preços, desconto e link."""
     return (
         "🔥 OFERTA!\n\n"
         f"🛒 {oferta['nome']}\n"
@@ -187,18 +279,68 @@ def enviar_telegram(texto):
 def main():
     modo_teste = "--teste" in sys.argv
 
+    # Se o bot está parado no painel, não publica nada nas rodadas normais.
+    # O modo --teste continua funcionando, porque é um teste feito à mão.
+    if not modo_teste and not CONFIG["rodando"]:
+        print("O bot está parado no painel. Ligue ele no painel para voltar a publicar.")
+        return
+
     if modo_teste:
         print("Modo de teste: publicando uma oferta de exemplo, sem usar a API.")
         ofertas = filtrar_ofertas([oferta_de_exemplo()])
-    else:
-        ofertas = filtrar_ofertas(buscar_ofertas_shopee())
-
-    if not ofertas:
-        print("Nenhuma oferta aprovada para publicar.")
+        # No teste, publica só 1 oferta, como antes.
+        for oferta in ofertas[:1]:
+            enviar_telegram(montar_mensagem(oferta))
         return
 
-    for oferta in ofertas:
-        enviar_telegram(montar_mensagem(oferta))
+    # Quantas ofertas desta vez? O número vem do painel.
+    limite = OFERTAS_POR_RODADA
+    postados = carregar_lista(ARQUIVO_POSTADOS)
+    ja_postados = set(postados)
+
+    publicadas = 0
+
+    # Primeiro: os itens que você adicionou à mão no painel (fila.json).
+    # Eles vão na ordem que você colocou. Depois de publicar, saem da fila.
+    fila = carregar_lista(ARQUIVO_FILA)
+    fila_restante = []
+    for oferta in fila:
+        if publicadas >= limite:
+            fila_restante.append(oferta)
+            continue
+        aprovadas = filtrar_ofertas([oferta])
+        if not aprovadas:
+            print(f"Item pulado (não passou no filtro): {oferta.get('nome', '')}")
+            fila_restante.append(oferta)
+            continue
+        oferta = aprovadas[0]
+        if chave_oferta(oferta) in ja_postados:
+            print(f"Item já publicado antes, pulando: {oferta.get('nome', '')}")
+            continue
+        if enviar_telegram(montar_mensagem(oferta)):
+            ja_postados.add(chave_oferta(oferta))
+            publicadas += 1
+        else:
+            # Se falhou, deixa na fila para tentar na próxima rodada.
+            fila_restante.append(oferta)
+    salvar_lista(ARQUIVO_FILA, fila_restante)
+    salvar_lista(ARQUIVO_POSTADOS, sorted(ja_postados))
+
+    # Depois: as ofertas da API da Shopee, se ainda sobrar vaga nesta rodada.
+    if publicadas < limite:
+        ofertas_api = filtrar_ofertas(buscar_ofertas_shopee())
+        for oferta in ofertas_api:
+            if publicadas >= limite:
+                break
+            if chave_oferta(oferta) in ja_postados:
+                continue
+            if enviar_telegram(montar_mensagem(oferta)):
+                ja_postados.add(chave_oferta(oferta))
+                publicadas += 1
+        salvar_lista(ARQUIVO_POSTADOS, sorted(ja_postados))
+
+    if publicadas == 0:
+        print("Nenhuma oferta aprovada para publicar nesta rodada.")
 
 
 if __name__ == "__main__":
