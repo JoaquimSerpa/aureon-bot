@@ -158,6 +158,7 @@ PADRAO = {
     "ofertas_por_rodada": 1,
     "rodando": True,
     "indice_rodizio": 0,
+    "pagina_busca": 1,
     "telegram_chat_id": "",
     "pausar_sem_venda": False,
     "pausar_sem_venda_dias": 7,
@@ -194,6 +195,13 @@ def carregar_config():
         config["indice_rodizio"] = 0
     if config["indice_rodizio"] < 0:
         config["indice_rodizio"] = 0
+    # Página inicial do próximo bloco de busca (rotação 1-4, 5-8, 9-12).
+    try:
+        config["pagina_busca"] = int(config.get("pagina_busca", 1))
+    except (TypeError, ValueError):
+        config["pagina_busca"] = 1
+    if config["pagina_busca"] not in (1, 5, 9):
+        config["pagina_busca"] = 1
     try:
         config["intervalo_minutos"] = int(config["intervalo_minutos"])
     except (TypeError, ValueError):
@@ -375,6 +383,29 @@ def salvar_indice_rodizio(novo_indice):
     dados["indice_rodizio"] = int(novo_indice)
     with open(ARQUIVO_CONFIG, "w", encoding="utf-8") as arquivo:
         json.dump(dados, arquivo, ensure_ascii=False, indent=2)
+
+
+def salvar_pagina_busca(nova_pagina):
+    """Salva a página inicial do próximo bloco de busca (1, 5 ou 9)
+    no config.json do grupo, sem mexer no resto. Também atualiza
+    o CONFIG em memória, para a busca atual já saber onde parou."""
+    global CONFIG
+    try:
+        with open(ARQUIVO_CONFIG, encoding="utf-8") as arquivo:
+            dados = json.load(arquivo)
+        if not isinstance(dados, dict):
+            dados = {}
+    except (FileNotFoundError, json.JSONDecodeError):
+        dados = {}
+    dados["pagina_busca"] = int(nova_pagina)
+    with open(ARQUIVO_CONFIG, "w", encoding="utf-8") as arquivo:
+        json.dump(dados, arquivo, ensure_ascii=False, indent=2)
+    CONFIG["pagina_busca"] = int(nova_pagina)
+
+
+# Bloco de páginas usado na última busca (ex.: "1 a 4"), para mostrar
+# no resumo da busca. Grupo por palavra-chave usa "palavras-chave".
+BLOCO_BUSCA = "-"
 
 
 def migrar_fila_para_aprovados():
@@ -776,19 +807,32 @@ def buscar_ofertas_shopee():
                     ofertas.append(oferta)
 
         # 1) Busca por categoria, quando a categoria do painel é conhecida.
-        #    Antes o bot só pedia a página 1 (os 50 mais vendidos) — por
-        #    isso toda busca trazia os mesmos produtos e quase nada de
-        #    novo. Agora ele varre as páginas 1 a 4 (até 200 produtos),
-        #    parando quando a API diz que não há próxima página.
+        #    A busca GIRA em blocos de 4 páginas: 1-4, depois 5-8, depois
+        #    9-12, e volta para 1. A página inicial do próximo bloco
+        #    fica guardada no config do grupo (pagina_busca), então não
+        #    se perde se o PC desligar. Antes o bot só pedia as páginas
+        #    1 a 4 sempre — por isso toda busca trazia os mesmos
+        #    produtos e quase nada de novo. Se a API disser que não há
+        #    próxima página antes do fim do bloco, o próximo ciclo
+        #    volta para a página 1.
+        global BLOCO_BUSCA
         codigo_categoria = _codigo_categoria_grupo()
         if codigo_categoria is not None:
-            for pagina in range(1, 5):
+            inicio = int(CONFIG.get("pagina_busca", 1) or 1)
+            if inicio not in (1, 5, 9):
+                inicio = 1
+            BLOCO_BUSCA = f"{inicio} a {inicio + 3}"
+            proxima = inicio + 4 if inicio + 4 <= 9 else 1
+            for pagina in range(inicio, inicio + 4):
                 nos, tem_proxima = _buscar_por_categoria(codigo_categoria, pagina=pagina)
                 if not nos:
+                    proxima = 1
                     break
                 _adicionar(nos)
                 if not tem_proxima:
+                    proxima = 1
                     break
+            salvar_pagina_busca(proxima)
 
         # 2) Reserva: busca por palavra, só se a busca por categoria
         #    não trouxe nada (ou se a categoria não é conhecida).
@@ -798,6 +842,7 @@ def buscar_ofertas_shopee():
         #    busca TODAS as palavras do grupo (só a página 1 de cada,
         #    para não demorar demais) e junta tudo, sem repetir.
         if not ofertas:
+            BLOCO_BUSCA = "palavras-chave"
             for palavra in _palavras_grupo():
                 nos, _tem_proxima = _buscar_por_palavra(palavra, pagina=1)
                 if nos:
@@ -846,6 +891,7 @@ def buscar_e_encher_pendentes():
         "filtradas": len(filtradas),
         "adicionados": adicionados,
         "ignorados": ignorados,
+        "paginas": BLOCO_BUSCA,
     }
 
 
@@ -904,32 +950,140 @@ def filtrar_ofertas(ofertas):
 # 3) Montar a mensagem da oferta
 # ---------------------------------------------------------------------------
 
-def montar_mensagem(oferta):
-    """Monta o texto que vai para o grupo, com preços, desconto e link.
+def _preco_curto(valor):
+    """Preço como nos grupos de ofertas: R$215, R$69, R$10,90.
+    Sem centavos quando o valor é redondo."""
+    try:
+        valor = float(valor)
+    except (TypeError, ValueError):
+        return "R$0"
+    if valor == int(valor):
+        return f"R${int(valor)}"
+    return "R$" + f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
 
-    O Telegram aqui recebe só texto, então a foto do produto não vai
-    junto — só o nome, os preços, o desconto, quantos já venderam
-    (quando o painel conseguiu buscar esse dado) e o link.
+
+# Título chamativo por tipo de produto. O título é escolhido pelo
+# nome do produto (sempre o mesmo para o mesmo produto, para não
+# mudar a cada publicação) e sai em MAIÚSCULAS na mensagem.
+_TITULOS_POR_TIPO = [
+    (("placa de video", "rtx", "gtx", "gpu"), [
+        "CUSTO BENEFÍCIO BRABO",
+        "PLACA BRABA POR ESSE PREÇO",
+        "UPGRADE DE PC POR ESSE PREÇO?",
+    ]),
+    (("memoria ram", "ssd", "processador"), [
+        "PC MAIS RÁPIDO POR POUCO",
+        "UPGRADE QUE VALE A PENA",
+        "SEU PC AGRADECE",
+    ]),
+    (("gabinete", "teclado", "mouse", "monitor"), [
+        "SETUP NOVO POR ESSE PREÇO",
+        "OLHA O VISUAL DISSO",
+        "MONTA TEU SETUP AGORA",
+    ]),
+    (("fone", "headset"), [
+        "FONE BOM E BARATO",
+        "SOM BOM SEM PAGAR CARO",
+        "CORRE QUE O FONE ABAIXOU",
+    ]),
+    (("relogio",), [
+        "CUSTO BENEFÍCIO BRABO",
+        "RELÓGIO BONITO POR ESSE PREÇO",
+        "OLHA ESSE RELÓGIO",
+    ]),
+    (("camiseta", "camisa", "blusa", "kit com 2 camisetas"), [
+        "KIT CERTO PRA QUEM VIVE DE CAMISETA",
+        "OLHA O VISUAL DISSO",
+        "PRECINHO NA CAMISETA",
+    ]),
+    (("meia", "meias"), [
+        "SUA MEIA JÁ TÁ COM O DEDÃO DE FORA",
+        "KIT DE MEIA POR ESSE PREÇO",
+    ]),
+    (("lencol", "lençol", "cama"), [
+        "CAMA NOVA, SONO NOVO",
+        "OLHA ESSE LENÇOL",
+    ]),
+    (("cortina", "led", "luz"), [
+        "OLHA O VISUAL DISSO",
+        "SUA CASA COM OUTRA CARA",
+    ]),
+    (("fita dupla face",), [
+        "GRUDA TUDO E NÃO SOLTA",
+        "ESSA FITA SALVA TUDO",
+    ]),
+    (("percarbonato", "limpeza", "espuma"), [
+        "LIMPEZA PESADA POR POUCO",
+        "DEIXA TUDO LIMPINHO",
+    ]),
+    (("saco de lixo", "lixo"), [
+        "COISA SIMPLES QUE NÃO PODE FALTAR",
+        "PRECINHO NO SACO DE LIXO",
+    ]),
+    (("travesseiro",), [
+        "DORME BEM POR POUCO",
+        "TRAVESSEIRO NOVO, SONO NOVO",
+    ]),
+    (("air fryer", "liquidificador", "panela"), [
+        "COZINHA NOVA POR ESSE PREÇO",
+        "OLHA ESSE ACHADO PRA COZINHA",
+    ]),
+    (("celular", "notebook", "tablet", "tv"), [
+        "OLHA O PREÇO DISSO",
+        "CUSTO BENEFÍCIO BRABO",
+    ]),
+]
+
+_TITULOS_GERAIS = [
+    "ACHADO DO DIA",
+    "OLHA O PREÇO DISSO",
+    "CUSTO BENEFÍCIO BRABO",
+    "CORRE ANTES QUE ACABE",
+    "TÁ BARATO DEMAIS",
+]
+
+
+def titulo_oferta(oferta):
+    """Título personalizado e chamativo para um produto, em
+    maiúsculas. É sempre o mesmo para o mesmo produto (escolhido
+    pelo nome + link), e muda de produto para produto."""
+    nome = str(oferta.get("nome", "")).lower()
+    desconto = 0
+    try:
+        desconto = int(oferta.get("desconto") or 0)
+    except (TypeError, ValueError):
+        desconto = 0
+    if desconto >= 80:
+        opcoes = ["DESCONTO ABSURDO", "TÁ QUASE DE GRAÇA"]
+    else:
+        opcoes = list(_TITULOS_GERAIS)
+        for palavras, titulos in _TITULOS_POR_TIPO:
+            if any(p in nome for p in palavras):
+                opcoes = list(titulos)
+                break
+    chave = (str(oferta.get("nome", "")) + "|"
+             + str(oferta.get("link_afiliado", ""))).encode("utf-8")
+    indice = int(hashlib.sha256(chave).hexdigest(), 16) % len(opcoes)
+    return opcoes[indice]
+
+
+def montar_mensagem(oferta):
+    """Monta o texto que vai para o grupo, no formato simples dos
+    grupos de ofertas: título chamativo em maiúsculas, nome do
+    produto, preço antigo e novo, frete grátis e o link embaixo.
+    Sem desconto %, sem vendidos e sem avaliação — só o que faz
+    a pessoa clicar. A foto vai junto, como legenda (ver
+    enviar_oferta); este texto é a legenda da foto.
     """
+    titulo = titulo_oferta(oferta)
     texto = (
-        "🔥 OFERTA!\n\n"
-        f"🛒 {oferta['nome']}\n"
-        f"💰 De R$ {oferta['preco_antigo']:.2f} por R$ {oferta['preco_novo']:.2f}\n"
-        f"📉 Desconto: {oferta['desconto']}% OFF\n"
+        f"{titulo}\n\n"
+        f"{oferta['nome']}\n\n"
+        f"De {_preco_curto(oferta['preco_antigo'])} "
+        f"por {_preco_curto(oferta['preco_novo'])} 🔥\n"
+        f"Frete grátis 🚚\n\n"
+        f"{oferta['link_afiliado']}"
     )
-    vendidos = oferta.get("vendidos")
-    if vendidos is not None:
-        try:
-            texto += f"📦 Vendidos: {int(vendidos)}\n"
-        except (TypeError, ValueError):
-            pass
-    avaliacao = oferta.get("avaliacao")
-    if avaliacao:
-        try:
-            texto += f"⭐ Avaliação: {float(avaliacao):.1f}\n"
-        except (TypeError, ValueError):
-            pass
-    texto += f"\n👉 Compre aqui: {oferta['link_afiliado']}"
     return texto
 
 
@@ -967,6 +1121,49 @@ def enviar_telegram(texto, chat_id=None):
 
     print(f"O Telegram respondeu com erro: {resultado}")
     return False
+
+
+def enviar_foto_telegram(foto_url, legenda, chat_id=None):
+    """Envia a foto do produto no grupo, com o texto como legenda
+    (sendPhoto). É o formato dos grupos de ofertas: foto em cima,
+    texto embaixo. Devolve True se o Telegram aceitou."""
+    destino = (chat_id or CONFIG.get("telegram_chat_id") or TELEGRAM_CHAT_ID or "").strip()
+    if TELEGRAM_BOT_TOKEN in PLACEHOLDERS or not destino:
+        print("Falta configurar TELEGRAM_BOT_TOKEN e o ID do grupo (no painel ou no .env)")
+        return False
+
+    url = f"https://api.telegram.org/bot{TELEGRAM_BOT_TOKEN}/sendPhoto"
+    dados = urllib.parse.urlencode(
+        {"chat_id": destino, "photo": foto_url, "caption": legenda}
+    ).encode("utf-8")
+    pedido = urllib.request.Request(url, data=dados)
+
+    try:
+        with urllib.request.urlopen(pedido, timeout=30) as resposta:
+            resultado = json.loads(resposta.read().decode("utf-8"))
+    except Exception as erro:  # noqa: BLE001
+        print(f"Erro ao enviar a foto no Telegram: {erro}")
+        return False
+
+    if resultado.get("ok"):
+        print("Foto enviada no grupo!")
+        return True
+
+    print(f"O Telegram respondeu com erro na foto: {resultado}")
+    return False
+
+
+def enviar_oferta(oferta, chat_id=None):
+    """Publica uma oferta no grupo: foto do produto com a mensagem
+    como legenda. Se não tiver foto, ou se a foto falhar, manda
+    só o texto, para a oferta não se perder."""
+    texto = montar_mensagem(oferta)
+    foto = (oferta.get("imagem") or "").strip()
+    if foto:
+        if enviar_foto_telegram(foto, texto, chat_id):
+            return True
+        print("A foto falhou. Tentando mandar só o texto...")
+    return enviar_telegram(texto, chat_id)
 
 
 # ---------------------------------------------------------------------------
@@ -1157,7 +1354,7 @@ def aplicar_pausa_sem_venda():
 # Programa principal
 # ---------------------------------------------------------------------------
 
-def publicar_rodizio(enviar=enviar_telegram):
+def publicar_rodizio(enviar=None):
     """
     Publica itens aprovados em rodízio, sem apagar nenhum deles.
 
@@ -1167,6 +1364,8 @@ def publicar_rodizio(enviar=enviar_telegram):
     a lista, volta ao primeiro. Cada publicação soma 1 em
     "vezes_postado" do item e anota a chave em posted.json
     (só para não duplicar na hora de encher os pendentes).
+    Publica com foto + legenda (enviar_oferta). Se "enviar" for
+    passado (modo de teste), ele recebe só o texto, como antes.
     Devolve a lista de itens publicados nesta rodada.
     """
     migrar_fila_para_aprovados()
@@ -1191,7 +1390,11 @@ def publicar_rodizio(enviar=enviar_telegram):
         except (KeyError, TypeError, ValueError):
             indice = (indice + 1) % len(aprovados)
             continue
-        if enviar(montar_mensagem(oferta)):
+        if enviar is not None:
+            publicou = enviar(montar_mensagem(oferta))
+        else:
+            publicou = enviar_oferta(oferta)
+        if publicou:
             oferta["vezes_postado"] = int(oferta.get("vezes_postado") or 0) + 1
             postados.add(chave_oferta(oferta))
             publicados.append(dict(oferta))
@@ -1245,7 +1448,7 @@ def main():
         ofertas = filtrar_ofertas([oferta_de_exemplo()])
         # No teste, publica só 1 oferta, como antes.
         for oferta in ofertas[:1]:
-            enviar_telegram(montar_mensagem(oferta))
+            enviar_oferta(oferta)
         return
 
     if modo_buscar:
@@ -1254,7 +1457,8 @@ def main():
         print("Buscando ofertas na Shopee para aprovar (sem publicar)...")
         resultado = buscar_e_encher_pendentes()
         print(
-            f"A API devolveu {resultado['da_api']} ofertas, "
+            f"A API devolveu {resultado['da_api']} ofertas "
+            f"(páginas {resultado['paginas']}), "
             f"{resultado['filtradas']} passaram no filtro, "
             f"{resultado['adicionados']} novas em Para aprovar, "
             f"{resultado['ignorados']} ignoradas (duplicadas)."

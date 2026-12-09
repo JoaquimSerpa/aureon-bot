@@ -80,6 +80,7 @@ PADRAO = {
     "ofertas_por_rodada": 1,
     "rodando": True,
     "indice_rodizio": 0,
+    "pagina_busca": 1,
     "telegram_chat_id": "",
     "pausar_sem_venda": False,
     "pausar_sem_venda_dias": 7,
@@ -101,6 +102,7 @@ def carregar_config(grupo):
     except (FileNotFoundError, json.JSONDecodeError):
         pass
     for campo, padrao in (("vendas_minimas", 500), ("indice_rodizio", 0),
+                          ("pagina_busca", 1),
                           ("desconto_minimo", 40), ("intervalo_minutos", 5),
                           ("ofertas_por_rodada", 1),
                           ("pausar_sem_venda_dias", 7)):
@@ -108,6 +110,8 @@ def carregar_config(grupo):
             config[campo] = int(config[campo])
         except (TypeError, ValueError):
             config[campo] = padrao
+    if config["pagina_busca"] not in (1, 5, 9):
+        config["pagina_busca"] = 1
     if config["vendas_minimas"] < 0:
         config["vendas_minimas"] = 0
     if config["indice_rodizio"] < 0:
