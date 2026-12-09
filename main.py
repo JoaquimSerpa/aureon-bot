@@ -204,7 +204,7 @@ PADRAO = {
     # Desligado por padrão — o normal é aprovar na mão.
     "auto_aprovar": False,
     # Modelo da mensagem do Telegram, editável no painel. Vazio = o
-    # formato atual (título, nome, De R$X por R$Y, frete grátis, link).
+    # formato atual (título, nome, De R$X por R$Y, link).
     # Placeholders: {titulo} {nome} {preco_antigo} {preco_novo} {link}
     "modelo_mensagem": "",
     # Link de convite do grupo no Telegram (página de Links do painel).
@@ -1362,10 +1362,13 @@ def aplicar_modelo_mensagem(modelo, oferta):
 def montar_mensagem(oferta):
     """Monta o texto que vai para o grupo, no formato simples dos
     grupos de ofertas: título chamativo em maiúsculas, nome do
-    produto, preço antigo e novo, frete grátis e o link embaixo.
+    produto, preço antigo e novo, e o link embaixo.
     Sem desconto %, sem vendidos e sem avaliação — só o que faz
     a pessoa clicar. A foto vai junto, como legenda (ver
     enviar_oferta); este texto é a legenda da foto.
+    NÃO mostra "Frete grátis": a API da Shopee não informa o
+    frete de cada produto, então o bot não pode garantir que é
+    grátis — mostrar sempre seria mentira.
     Se o grupo tiver um modelo de mensagem salvo no painel
     (modelo_mensagem), usa o modelo em vez deste formato.
     """
@@ -1377,8 +1380,7 @@ def montar_mensagem(oferta):
         f"{titulo}\n\n"
         f"{oferta['nome']}\n\n"
         f"De {_preco_curto(oferta['preco_antigo'])} "
-        f"por {_preco_curto(oferta['preco_novo'])} 🔥\n"
-        f"Frete grátis 🚚\n\n"
+        f"por {_preco_curto(oferta['preco_novo'])} 🔥\n\n"
         f"{oferta['link_afiliado']}"
     )
     return texto

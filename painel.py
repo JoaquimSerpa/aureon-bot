@@ -1674,7 +1674,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
               <label class="check"><input type="checkbox" name="auto_aprovar" value="1" {"checked" if config.get("auto_aprovar") else ""}> Aprovar no automático <span class="muted">— os novos vão direto para divulgação</span></label>
               <label class="check"><input type="checkbox" name="pausar_sem_venda" value="1" {"checked" if config.get("pausar_sem_venda") else ""}> Pausar item sem venda</label>
               <label style="font-size:12px;color:#8fa398;font-weight:700;margin:12px 0 4px;">Modelo da mensagem</label>
-              <textarea name="modelo_mensagem" rows="4" placeholder="{{titulo}}&#10;&#10;{{nome}}&#10;&#10;De {{preco_antigo}} por {{preco_novo}}&#10;Frete grátis&#10;&#10;{{link}}">{escapar(config.get("modelo_mensagem", ""))}</textarea>
+              <textarea name="modelo_mensagem" rows="4" placeholder="{{titulo}}&#10;&#10;{{nome}}&#10;&#10;De {{preco_antigo}} por {{preco_novo}}&#10;&#10;{{link}}">{escapar(config.get("modelo_mensagem", ""))}</textarea>
               <small class="muted">Vazio = formato atual. Use {{titulo}} {{nome}} {{preco_antigo}} {{preco_novo}} {{link}}.</small>
               <button class="btn bloco" type="submit">Salvar</button>
             </form>
