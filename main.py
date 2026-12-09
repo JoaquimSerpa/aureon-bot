@@ -71,11 +71,36 @@ GRUPOS = {
         "icone": "💻",
         "categoria": "Eletrônicos",
         # Peças de PC e eletrônicos: placa de vídeo, RAM, gabinete,
-        # headset, SSD, teclado, mouse, monitor, processador...
+        # headset, SSD, teclado, mouse, monitor, CPU...
+        # "processador" e "tv" NÃO podem ser palavras de busca:
+        # a Shopee devolve "mini processador" de cozinha e "rack
+        # para TV" — produto de casa no grupo de eletrônicos.
+        # Por isso: "cpu"/"ryzen" para processador de PC e
+        # "smart tv" para televisão.
         "palavras": ["fone", "headset", "celular", "notebook",
                      "placa de video", "memoria ram", "ssd", "gabinete",
-                     "teclado", "mouse", "monitor", "processador",
-                     "tv", "tablet"],
+                     "teclado", "mouse", "monitor", "cpu", "ryzen",
+                     "smart tv", "tablet"],
+        # Mesmo com as palavras certas, a busca da Shopee devolve
+        # produto parecido de outra categoria (ex.: buscando "cpu"
+        # pode vir "mini processador" de cozinha). Tudo que tiver
+        # uma destas palavras no nome é barrado na hora de filtrar
+        # e também é tirado dos pendentes na próxima busca.
+        # Palavras sem acento, em minúsculo.
+        "excluir": ["triturador", "ralador", "fatiador", "moedor",
+                    "liquidificador", "air fryer", "panela", "fogao",
+                    "geladeira", "micro-ondas", "microondas",
+                    "cafeteira", "batedeira", "sanduicheira",
+                    "aspirador", "ventilador", "chaleira", "frigideira",
+                    "prato", "copo", "copinho", "talher", "cozinha",
+                    "processador de alimentos", "mini processador",
+                    "cortina", "lencol", "toalha", "tapete", "vaso",
+                    "quadro", "rack", "suporte para tv",
+                    "suporte universal fixo", "gravidez", "termometro",
+                    "sabonete", "shampoo", "perfume", "maquiagem",
+                    "roupa", "camiseta", "vestido", "sapato", "bolsa",
+                    "brinquedo", "boneca", "carrinho", "chaveiro",
+                    "lousa"],
     },
     "roupas": {
         "nome": "Roupas",
@@ -449,6 +474,13 @@ def adicionar_pendentes(novas_ofertas):
     Não publica nada — só enche a lista para o Joaquim aprovar.
     """
     pendentes = carregar_lista(ARQUIVO_PENDENTES)
+    # Tira dos pendentes os produtos barrados pelo grupo (ex.:
+    # produto de casa que entrou no Eletrônicos antes da lista de
+    # palavras proibidas existir). A próxima busca limpa sozinha
+    # o que já estava na lista — não precisa cancelar um por um.
+    antes = len(pendentes)
+    pendentes = [p for p in pendentes if not excluido_pelo_grupo(p)]
+    removidos = antes - len(pendentes)
     # Limpa repetidos que já estavam em pendentes (ex.: as duas
     # fitas dupla face), ficando só com o mais barato de cada um.
     pendentes, _saidos = dedup_mais_barato(pendentes)
@@ -499,7 +531,7 @@ def adicionar_pendentes(novas_ofertas):
         chaves.add(chave)
         adicionados += 1
     salvar_lista(ARQUIVO_PENDENTES, pendentes)
-    return adicionados, ignorados
+    return adicionados, ignorados, removidos
 
 
 # Configuração lida do painel (config.json). É lida quando o bot começa.
@@ -883,7 +915,7 @@ def buscar_e_encher_pendentes():
     """
     ofertas_api = buscar_ofertas_shopee()
     filtradas = filtrar_ofertas(ofertas_api)
-    adicionados, ignorados = adicionar_pendentes(filtradas)
+    adicionados, ignorados, removidos = adicionar_pendentes(filtradas)
     # Se a pausa automática estiver ligada, ela roda aqui também.
     aplicar_pausa_sem_venda()
     return {
@@ -891,6 +923,7 @@ def buscar_e_encher_pendentes():
         "filtradas": len(filtradas),
         "adicionados": adicionados,
         "ignorados": ignorados,
+        "removidos": removidos,
         "paginas": BLOCO_BUSCA,
     }
 
@@ -898,6 +931,28 @@ def buscar_e_encher_pendentes():
 # ---------------------------------------------------------------------------
 # 2) Filtrar: só a categoria certa e desconto mínimo ou mais
 # ---------------------------------------------------------------------------
+
+def _nome_simples(nome):
+    """Nome do produto sem acento e em minúsculo, para comparar
+    com a lista de palavras proibidas do grupo."""
+    texto = unicodedata.normalize("NFKD", str(nome or "").lower())
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    return re.sub(r"\s+", " ", texto).strip()
+
+
+def excluido_pelo_grupo(oferta):
+    """True quando o nome do produto tem uma palavra proibida do
+    grupo (GRUPOS[grupo]["excluir"]). Serve para a busca da Shopee
+    não enfiar produto de casa no grupo de eletrônicos: a busca
+    por palavra é aproximada e devolve coisa parecida de outra
+    categoria, como "mini processador" de cozinha quando se busca
+    processador de PC. Grupo sem lista não exclui nada."""
+    excluir = GRUPOS.get(GRUPO_ATUAL, {}).get("excluir") or []
+    if not excluir:
+        return False
+    nome = " " + _nome_simples(oferta.get("nome")) + " "
+    return any((" " + palavra + " ") in nome for palavra in excluir)
+
 
 def desconto_percentual(oferta):
     """Calcula o desconto em % a partir do preço antigo e do novo."""
@@ -936,6 +991,8 @@ def filtrar_ofertas(ofertas):
         except (TypeError, ValueError):
             vendidos = 0
         if codigo_confirmado and oferta.get("categoria") != CATEGORIA:
+            continue
+        if excluido_pelo_grupo(oferta):
             continue
         if (
             desconto >= DESCONTO_MINIMO
@@ -1461,7 +1518,8 @@ def main():
             f"(páginas {resultado['paginas']}), "
             f"{resultado['filtradas']} passaram no filtro, "
             f"{resultado['adicionados']} novas em Para aprovar, "
-            f"{resultado['ignorados']} ignoradas (duplicadas)."
+            f"{resultado['ignorados']} ignoradas (duplicadas), "
+            f"{resultado['removidos']} fora do grupo removidas."
         )
         return
 
