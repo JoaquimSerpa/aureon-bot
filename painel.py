@@ -1191,6 +1191,73 @@ table.tabela-fila td:nth-child(2) { font-weight: 650; }
 .grafico .eixo { font-size: 11px; fill: #93a89b; }
 .colar-link input { transition: border-color .25s ease, box-shadow .25s ease; }
 .colar-link input:focus { border-color: #a78bfa; box-shadow: 0 0 0 3px rgba(167,139,250,0.22), 0 0 18px rgba(167,139,250,0.28), 0 0 0 3px rgba(47,230,167,0.10); }
+/* --- Reforma agressiva: menta + violeta em TODAS as telas (NEXORA,
+   CloudPeak, VELION, SaaS). O menta continua a cor principal; o
+   violeta é o segundo acento. Mesma linguagem em tudo: bento,
+   glassmorphism discreto, gradientes, glow, tipografia grande. --- */
+/* Barra lateral: mesma estrutura e ordem, acentos enriquecidos. */
+.menu a:hover { background: linear-gradient(90deg, rgba(47,230,167,0.10), rgba(167,139,250,0.10)); color: #f2f5f3; }
+.menu a.ativo { background: linear-gradient(90deg, rgba(47,230,167,0.20), rgba(167,139,250,0.20)); color: #2fe6a7; border: 1px solid rgba(167,139,250,0.45); box-shadow: 0 0 16px rgba(167,139,250,0.18), 0 0 16px rgba(47,230,167,0.12); }
+.menu .secao { color: #9a93c0; }
+.logo span { background: linear-gradient(90deg, #2fe6a7, #a78bfa); -webkit-background-clip: text; background-clip: text; color: transparent; }
+/* Linha de gradiente sob o topo de cada tela. */
+.topo::after { content: ""; flex-basis: 100%; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #2fe6a7, #a78bfa, transparent 75%); }
+/* Hero por tela: mesma família do hero da inicial, com brilho próprio. */
+.hero-tela { position: relative; overflow: hidden; border-radius: 24px; padding: 24px 28px; margin-bottom: 16px; border: 1px solid rgba(255,255,255,0.09); box-shadow: 0 14px 34px rgba(0,0,0,0.4); }
+.hero-tela.menta { background: radial-gradient(560px 200px at 88% 0%, rgba(47,230,167,0.22), transparent 60%), radial-gradient(420px 180px at 5% 100%, rgba(167,139,250,0.10), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); }
+.hero-tela.violeta { background: radial-gradient(560px 200px at 88% 0%, rgba(167,139,250,0.28), transparent 60%), radial-gradient(420px 180px at 5% 100%, rgba(47,230,167,0.12), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); }
+.hero-tela.misto { background: radial-gradient(560px 200px at 88% 0%, rgba(167,139,250,0.26), transparent 60%), radial-gradient(500px 200px at 8% 100%, rgba(47,230,167,0.18), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); }
+.hero-tela .olho { font-size: 11px; letter-spacing: 3px; font-weight: 800; color: #a78bfa; text-transform: uppercase; }
+.hero-tela.menta .olho { color: #2fe6a7; }
+.hero-tela h2 { margin: 8px 0 6px; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.12; }
+.hero-tela p { margin: 0; color: #b8c6bb; font-size: 15px; max-width: 640px; }
+.hero-tela p + p { margin-top: 8px; }
+.hero-tela .linha { margin-top: 14px; }
+.orb-mini { position: absolute; right: 28px; top: 50%; width: 64px; height: 64px; margin-top: -32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 28px; background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.5), rgba(255,255,255,0.06) 34%, rgba(167,139,250,0.30) 60%, rgba(47,230,167,0.16) 80%); border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 0 36px rgba(167,139,250,0.30), 0 0 50px rgba(47,230,167,0.12); }
+.orb-mini.gc-casa { background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), rgba(47,230,167,0.32) 58%, rgba(47,230,167,0.10) 85%); box-shadow: 0 0 36px rgba(47,230,167,0.35); }
+.orb-mini.gc-eletrodomesticos { background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), rgba(167,139,250,0.34) 58%, rgba(167,139,250,0.10) 85%); box-shadow: 0 0 36px rgba(167,139,250,0.38); }
+.orb-mini.gc-eletronicos { background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), rgba(167,139,250,0.30) 55%, rgba(47,230,167,0.22) 82%); box-shadow: 0 0 36px rgba(167,139,250,0.32), 0 0 50px rgba(47,230,167,0.14); }
+.orb-mini.gc-roupas { background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), rgba(47,230,167,0.28) 55%, rgba(167,139,250,0.24) 82%); box-shadow: 0 0 36px rgba(167,139,250,0.28), 0 0 50px rgba(47,230,167,0.12); }
+/* Barra de acento no topo dos cartões por grupo (início, links, config). */
+.gc-casa, .gc-eletrodomesticos, .gc-eletronicos, .gc-roupas { position: relative; }
+.gc-casa::before, .gc-eletrodomesticos::before, .gc-eletronicos::before, .gc-roupas::before { content: ""; position: absolute; top: 0; left: 20px; right: 20px; height: 3px; border-radius: 99px; }
+.gc-casa::before { background: linear-gradient(90deg, #2fe6a7, rgba(47,230,167,0.15)); }
+.gc-eletrodomesticos::before { background: linear-gradient(90deg, #a78bfa, rgba(167,139,250,0.15)); }
+.gc-eletronicos::before { background: linear-gradient(90deg, #2fe6a7, #a78bfa); }
+.gc-roupas::before { background: linear-gradient(90deg, #a78bfa, #2fe6a7); }
+.cartao.gc-casa:hover, .cartao.gc-eletrodomesticos:hover, .cartao.gc-eletronicos:hover, .cartao.gc-roupas:hover { border-color: rgba(167,139,250,0.45); box-shadow: 0 14px 32px rgba(0,0,0,0.4), 0 0 20px rgba(47,230,167,0.10), 0 0 20px rgba(167,139,250,0.12); }
+/* Cartões de produto: barra de gradiente e glow duplo no hover. */
+.prod { position: relative; }
+.prod::before { content: ""; position: absolute; top: 0; left: 14px; right: 14px; height: 3px; border-radius: 99px; background: linear-gradient(90deg, #2fe6a7, #a78bfa); opacity: 0; transition: opacity .3s ease; }
+.prod:hover::before { opacity: 1; }
+.prod:hover { transform: translateY(-4px); border-color: rgba(167,139,250,0.55); box-shadow: 0 18px 34px rgba(0,0,0,0.5), 0 0 22px rgba(47,230,167,0.14), 0 0 22px rgba(167,139,250,0.16); }
+.prod:hover img { transform: scale(1.08); }
+.prod .preco b { text-shadow: 0 0 14px rgba(47,230,167,0.35); }
+/* Botão violeta (segundo acento). */
+.btn.violeta { background: linear-gradient(180deg, #c4b5fd, #a78bfa); color: #1e1033; box-shadow: 0 0 0 1px rgba(167,139,250,0.45), 0 6px 18px rgba(167,139,250,0.25); }
+.btn.violeta:hover { box-shadow: 0 0 0 1px rgba(167,139,250,0.8), 0 8px 26px rgba(167,139,250,0.4); }
+/* Títulos de seção: variante violeta para Em divulgação. */
+.titulo-secao.violeta::after { background: linear-gradient(90deg, rgba(167,139,250,0.45), transparent); }
+/* Fila: "Sai agora" com gradiente forte, tabela e pills com glow duplo. */
+.sai-agora { background: radial-gradient(420px 160px at 90% 0%, rgba(167,139,250,0.24), transparent 60%), radial-gradient(380px 160px at 0% 100%, rgba(47,230,167,0.16), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); border-left: 3px solid #a78bfa; box-shadow: 0 14px 34px rgba(0,0,0,0.4), 0 0 30px rgba(167,139,250,0.16), 0 0 30px rgba(47,230,167,0.10); }
+.sai-agora h3 { background: linear-gradient(90deg, #f2f5f3 55%, #2fe6a7); -webkit-background-clip: text; background-clip: text; color: transparent; }
+table.tabela-fila tbody tr:hover td { background: linear-gradient(90deg, rgba(47,230,167,0.07), rgba(167,139,250,0.07)); }
+.grupo-pills a:hover { background: linear-gradient(135deg, rgba(47,230,167,0.16), rgba(167,139,250,0.16)); border-color: rgba(167,139,250,0.6); box-shadow: 0 0 18px rgba(167,139,250,0.25), 0 0 18px rgba(47,230,167,0.14); }
+.grupo-pills a.ativo { background: linear-gradient(135deg, rgba(47,230,167,0.18), rgba(167,139,250,0.18)); border-color: rgba(167,139,250,0.55); box-shadow: 0 0 18px rgba(167,139,250,0.22); }
+/* Listas e chips: hover com gradiente menta→violeta. */
+.envio:hover { background: linear-gradient(90deg, rgba(47,230,167,0.06), rgba(167,139,250,0.06)); }
+.rank-item:hover { background: linear-gradient(90deg, rgba(47,230,167,0.06), rgba(167,139,250,0.06)); }
+.clique-chip:hover { border-color: rgba(167,139,250,0.5); box-shadow: 0 0 16px rgba(167,139,250,0.16), 0 0 16px rgba(47,230,167,0.10); }
+.rank-num { background: linear-gradient(135deg, rgba(47,230,167,0.28), rgba(167,139,250,0.28)); border-color: rgba(167,139,250,0.55); }
+tbody tr:hover td { background: linear-gradient(90deg, rgba(47,230,167,0.05), rgba(167,139,250,0.05)); }
+/* Cartão com barra em gradiente (Últimos envios, Top 5, Detalhes, info). */
+.borda-grad { position: relative; }
+.borda-grad::before { content: ""; position: absolute; top: 0; left: 20px; right: 20px; height: 3px; border-radius: 99px; background: linear-gradient(90deg, #2fe6a7, #a78bfa); }
+@media (max-width: 900px) {
+  .hero-tela h2 { font-size: 24px; }
+  .hero-tela .orb-mini { display: none; }
+  .hero-tela { padding: 20px; }
+}
 """
 
 
@@ -1405,7 +1472,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             status = "Rodando" if r["config"].get("rodando") else "Parado"
             classe = "on" if r["config"].get("rodando") else "off"
             cartoes_grupos += f"""
-            <div class="cartao">
+            <div class="cartao gc-{g}">
               <h2>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</h2>
               <p class="muted">{r["pendentes"]} para aprovar · {r["aprovados"]} em divulgação</p>
               <div class="linha"><span class="pill {classe}">{status}</span>
@@ -1423,9 +1490,9 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
                 f'<div class="envio"><span class="nome">{escapar(item.get("nome", ""))}</span>'
                 f'<span class="grupo">{GRUPOS[g]["nome"]}</span><span class="vezes">{vezes}x</span></div>'
                 for vezes, g, item in recentes[:6])
-            ultimos = f'<div class="cartao"><h2>Últimos envios</h2><div class="envios">{linhas}</div></div>'
+            ultimos = f'<div class="cartao borda-grad"><h2>Últimos envios</h2><div class="envios">{linhas}</div></div>'
         else:
-            ultimos = '<div class="cartao"><h2>Últimos envios</h2><p class="muted">Nada enviado ainda.</p></div>'
+            ultimos = '<div class="cartao borda-grad"><h2>Últimos envios</h2><p class="muted">Nada enviado ainda.</p></div>'
         # Crescimento (NEXORA): comissão por dia nos últimos 30 dias,
         # a partir do conversionReport que o painel já agrega. Sem API
         # ou sem vendas, o gráfico mostra o estado vazio — nunca
@@ -1479,15 +1546,20 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         else:
             proximo_html = ""
         conteudo = f"""
-        <div class="cartao">
-          <div class="linha"><div><div class="rotulo">Status</div><div style="margin-top:6px;">{status}</div></div>{botao}</div>
+        <div class="hero-tela misto">
+          <div class="orb-mini gc-{grupo}">{GRUPOS[grupo]["icone"]}</div>
+          <div class="olho">Grupo · {escapar(config.get("categoria", ""))}</div>
+          <h2><span class="gradiente-texto">{escapar(GRUPOS[grupo]["nome"])}</span></h2>
           <p class="muted" id="resumo-grupo" data-grupo="{grupo}">{len(pend)} para aprovar · {len(aprov)} em divulgação · {len(post)} já postados · {config.get("intervalo_minutos", 5)} min entre mensagens</p>
           {proximo_html}
-          <form method="post" action="/buscar"><input type="hidden" name="grupo" value="{grupo}"><button class="btn bloco" type="submit">🔍 Buscar novas ofertas</button></form>
-          <form method="post" action="/limpar_postados" onsubmit="return confirm('Limpar o histórico de já postados? O bot pode postar os mesmos itens de novo.')"><input type="hidden" name="grupo" value="{grupo}"><button class="btn sec bloco" type="submit">Limpar histórico de já postados</button></form>
+          <div class="linha"><div><div class="rotulo">Status</div><div style="margin-top:6px;">{status}</div></div>{botao}</div>
+        </div>
+        <div class="linha" style="margin-bottom: 14px;">
+          <form method="post" action="/buscar" style="flex:1;"><input type="hidden" name="grupo" value="{grupo}"><button class="btn bloco" type="submit">🔍 Buscar novas ofertas</button></form>
+          <form method="post" action="/limpar_postados" style="flex:1;" onsubmit="return confirm('Limpar o histórico de já postados? O bot pode postar os mesmos itens de novo.')"><input type="hidden" name="grupo" value="{grupo}"><button class="btn sec bloco" type="submit">Limpar histórico de já postados</button></form>
         </div>
         <div class="grade g2" style="margin-top: 14px;">
-          <div class="cartao">
+          <div class="cartao borda-grad">
             <div class="cabecalho-secao"><h2>Configurações</h2><span class="muted">do grupo</span></div>
             <form method="post" action="/salvar"><input type="hidden" name="grupo" value="{grupo}">
               <div class="campos">
@@ -1506,7 +1578,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
               <button class="btn bloco" type="submit">Salvar</button>
             </form>
           </div>
-          <div class="cartao">
+          <div class="cartao borda-grad">
             <div class="cabecalho-secao"><h2>Colar link do produto</h2></div>
             <p class="muted" style="margin:4px 0 10px;">Cole só o link e o painel busca foto, preço e vendidos.</p>
             <div class="linha-compacta colar-link">
@@ -1532,7 +1604,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             </form>
           </div>
         </div>
-        <div class="cartao" style="margin-top: 14px;">
+        <div class="cartao borda-grad" style="margin-top: 14px;">
           <div class="cabecalho-secao"><h2>Telegram</h2><span class="muted">@AureonBot como administrador do grupo</span></div>
           <form method="post" action="/testar-conexao"><input type="hidden" name="grupo" value="{grupo}">
             <div class="linha-compacta" style="margin-top:10px;">
@@ -1617,6 +1689,12 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         else:
             ja_foi = '<div class="cartao secao-fila"><h2>Já foi</h2><p class="muted">Nada postado ainda neste grupo.</p></div>'
         conteudo = f"""
+        <div class="hero-tela misto">
+          <div class="orb-mini">🎬</div>
+          <div class="olho">Fila em tempo real</div>
+          <h2>A <span class="gradiente-texto">fila</span> do grupo</h2>
+          <p>O que sai agora, o que vem depois e o que já foi — sem repetir a mesma oferta por 3 dias.</p>
+        </div>
         <div class="grupo-pills">{pills}</div>
         <p class="muted">Cliques: — (o bot posta o link direto da Shopee no grupo. Os cliques só são contados quando alguém abre o link curto do painel — e o painel roda só no seu PC, então por enquanto fica —. Para contar de verdade, o painel precisa estar na internet.)</p>
         {sai_agora}
@@ -1631,7 +1709,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             _p, aprov_g, _post, _paus = listas_grupo(g)
             convite = cfg_g.get("link_convite", "")
             cartoes_links += f"""
-            <div class="cartao">
+            <div class="cartao gc-{g}">
               <h2>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</h2>
               <p class="muted">{len(aprov_g)} em divulgação · {total_cliques_grupo(g)} cliques contados</p>
               <form method="post" action="/salvar-convite"><input type="hidden" name="grupo" value="{g}"><input type="hidden" name="voltar" value="/?tela=links">
@@ -1642,23 +1720,48 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
                 </div>
               </form>
               <div style="margin-top:10px;"><button class="btn sec peq" type="button" onclick="copiarLink('{escapar(convite)}', this)" {"disabled" if not convite else ""}>Copiar link de convite</button>
-              <a href="{escapar(convite)}" target="_blank" rel="noopener"><button class="btn sec peq" type="button" {"disabled" if not convite else ""}>Abrir grupo</button></a></div>
+              <a href="{escapar(convite)}" target="_blank" rel="noopener"><button class="btn violeta peq" type="button" {"disabled" if not convite else ""}>Abrir grupo</button></a></div>
             </div>"""
         conteudo = f"""
-        <p class="muted">Os links de convite dos seus grupos, tudo num lugar só. Cole o link de convite de cada grupo (t.me/...) e copie quando precisar divulgar.</p>
+        <div class="hero-tela violeta">
+          <div class="orb-mini">🔗</div>
+          <div class="olho">Divulgação · todos os grupos</div>
+          <h2>Seus <span class="gradiente-texto">links</span></h2>
+          <p>Os links de convite dos seus grupos, tudo num lugar só. Cole o link de convite de cada grupo (t.me/...) e copie quando precisar divulgar.</p>
+        </div>
         <div class="grade g2">{cartoes_links}</div>"""
 
     elif tela in ("aprovar", "divulgacao"):
         titulo = "Para aprovar" if tela == "aprovar" else "Em divulgação"
         aba = "aprovar" if tela == "aprovar" else "divulgacao"
         secoes = ""
+        total_itens = 0
         for g in GRUPOS:
             pend, aprov, _post, _paus = listas_grupo(g)
             itens = pend if tela == "aprovar" else aprov
-            secoes += f'<h2 class="titulo-secao">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]} ({len(itens)})</h2>'
+            total_itens += len(itens)
+            secoes += f'<h2 class="titulo-secao{" violeta" if tela == "divulgacao" else ""}">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]} ({len(itens)})</h2>'
             secoes += _grade_produtos(itens, g, aba, "Nenhum item aqui.",
                                       voltar="/?tela=aprovar" if tela == "aprovar" else "/?tela=divulgacao")
-        conteudo = secoes
+        if tela == "aprovar":
+            hero_ap = f"""
+        <div class="hero-tela menta">
+          <div class="orb-mini">⏳</div>
+          <div class="olho">Aprovação · todos os grupos</div>
+          <h2>Para <span class="gradiente-texto">aprovar</span></h2>
+          <p>Confira cada oferta e confirme só as que valem a pena — as confirmadas entram na fila e saem em rodízio, sem repetir por 3 dias.</p>
+          <div class="linha"><span class="pill on">{total_itens} aguardando revisão</span></div>
+        </div>"""
+        else:
+            hero_ap = f"""
+        <div class="hero-tela violeta">
+          <div class="orb-mini">📣</div>
+          <div class="olho">Divulgação · todos os grupos</div>
+          <h2>Em <span class="gradiente-texto">divulgação</span></h2>
+          <p>O que o bot já está postando em rodízio nos grupos — cada item sai na vez dele.</p>
+          <div class="linha"><span class="pill on">{total_itens} em divulgação</span></div>
+        </div>"""
+        conteudo = hero_ap + secoes
 
     elif tela == "estatisticas":
         titulo = "Estatísticas"
@@ -1693,6 +1796,12 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         else:
             linhas_c = '<p class="muted">Nenhum clique contado ainda.</p>'
         conteudo = f"""
+        <div class="hero-tela misto">
+          <div class="orb-mini">📊</div>
+          <div class="olho">Estatísticas · Shopee</div>
+          <h2>O que está <span class="gradiente-texto">vendendo</span></h2>
+          <p>Pedidos, comissão e cliques — valores estimados da API da Shopee, atualizados 1x por dia.</p>
+        </div>
         {aviso_est}
         <div class="linha" style="margin-bottom: 14px;"><div class="linha">{periodos}</div>
         <a href="/?tela=estatisticas&periodo={periodo}&atualizar=1"><button class="btn sec peq" type="button">Atualizar</button></a></div>
@@ -1705,8 +1814,8 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
           <div class="cartao"><div class="muted">Valor do pedido (R$)</div><div class="num">{formatar_reais(estatisticas.get("valor_pedidos", 0))}</div></div>
           <div class="cartao"><div class="muted">Novos compradores</div><div class="num">{estatisticas.get("novos_compradores", 0)}</div></div>
         </div>
-        <div class="cartao" style="margin-top: 14px;"><h2>Detalhes de cliques</h2><p class="muted">Cliques por origem não estão disponíveis pela API da Shopee.</p></div>
-        <div class="cartao" style="margin-top: 14px;"><h2>Meus Top 5 produtos</h2>
+        <div class="cartao borda-grad" style="margin-top: 14px;"><h2>Detalhes de cliques</h2><p class="muted">Cliques por origem não estão disponíveis pela API da Shopee.</p></div>
+        <div class="cartao borda-grad" style="margin-top: 14px;"><h2>Meus Top 5 produtos</h2>
         <table><tr><th>Produto</th><th>Itens vendidos</th><th>Comissão est. (R$)</th><th>Ação</th></tr>{linhas}</table></div>
         <div class="cartao" style="margin-top: 14px;"><h2>Cliques pelos links do painel</h2>
         <p class="muted">O bot posta o link direto da Shopee no grupo, então esses cliques só contam quando alguém abre o link curto do painel (/r/...). O painel roda só no seu PC (localhost), então por enquanto fica —. Para contar de verdade, o painel precisa estar na internet.</p>
@@ -1722,17 +1831,23 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             pend_g, aprov_g, post_g, _paus = listas_grupo(g)
             rodando_g = bool(cfg_g.get("rodando", True))
             cartoes_cfg += (
-                f'<div class="cartao"><div class="cabecalho-secao"><h2>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</h2>'
+                f'<div class="cartao gc-{g}"><div class="cabecalho-secao"><h2>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</h2>'
                 f'<span class="pill {"on" if rodando_g else "off"}">{"Rodando" if rodando_g else "Parado"}</span></div>'
                 f'<p class="muted">{GRUPOS[g]["categoria"]} · {cfg_g.get("desconto_minimo", 40)}% · '
                 f'{cfg_g.get("vendas_minimas", 500)} vendidos · {cfg_g.get("intervalo_minutos", 5)} min</p>'
                 f'<p class="muted">{len(pend_g)} para aprovar · {len(aprov_g)} em divulgação · {len(post_g)} já postados</p>'
-                f'<a href="/?tela=grupo&grupo={g}"><button class="btn peq" type="button">Abrir configurações</button></a></div>')
-        conteudo = f'''<div class="grade g2">{cartoes_cfg}</div>
+                f'<a href="/?tela=grupo&grupo={g}"><button class="btn violeta peq" type="button">Abrir configurações</button></a></div>')
+        conteudo = f'''<div class="hero-tela menta">
+          <div class="orb-mini">⚙️</div>
+          <div class="olho">Configurações · todos os grupos</div>
+          <h2>Ajuste <span class="gradiente-texto">fino</span></h2>
+          <p>Desconto mínimo, vendas, intervalo entre mensagens e modo automático de cada grupo.</p>
+        </div>
+        <div class="grade g2">{cartoes_cfg}</div>
         <div class="grade g2" style="margin-top: 14px;">
-          <div class="cartao"><h2>🗓️ Agendador de Tarefas</h2>
+          <div class="cartao borda-grad"><h2>🗓️ Agendador de Tarefas</h2>
           <p class="muted">Para o bot publicar sozinho, crie uma tarefa no Agendador de Tarefas do Windows por grupo: <b>py main.py --grupo casa</b> — troque o grupo em cada tarefa.</p></div>
-          <div class="cartao"><h2>💡 Dica</h2>
+          <div class="cartao borda-grad"><h2>💡 Dica</h2>
           <p class="muted">Deixe o painel em “Rodando” e o PC ligado no horário das tarefas. Itens confirmados em “Para aprovar” entram na fila e saem em rodízio, sem repetir por 3 dias.</p></div>
         </div>'''
 
