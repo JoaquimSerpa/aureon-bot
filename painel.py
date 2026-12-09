@@ -38,15 +38,80 @@ PASTA = os.path.dirname(os.path.abspath(__file__))
 # Grupos
 # ---------------------------------------------------------------------------
 GRUPOS = {
-    "casa": {"nome": "Casa e Cozinha", "icone": "🏠",
+    "casa": {"nome": "Casa e Cozinha", "icone": "casa",
              "categoria": "Casa, Cozinha e Decoração"},
-    "eletrodomesticos": {"nome": "Eletrodomésticos", "icone": "🔌",
+    "eletrodomesticos": {"nome": "Eletrodomésticos", "icone": "eletrodomesticos",
                          "categoria": "Eletrodomésticos"},
-    "eletronicos": {"nome": "Eletrônicos", "icone": "💻",
+    "eletronicos": {"nome": "Eletrônicos", "icone": "eletronicos",
                     "categoria": "Eletrônicos"},
-    "roupas": {"nome": "Roupas", "icone": "👕", "categoria": "Roupas"},
+    "roupas": {"nome": "Roupas", "icone": "roupas", "categoria": "Roupas"},
 }
 GRUPO_PADRAO = "casa"
+
+
+# ---------------------------------------------------------------------------
+# Ícones minimalistas (Lucide, licença ISC) — SVG inline, sem emoji.
+# Traço de 2px numa grade 24x24, herdam a cor do texto ao redor
+# (currentColor). Os paths foram conferidos com a documentação do
+# Lucide (lucide.dev); o "house" foi verificado por busca e bate
+# com o SVG oficial. Nada de emoji no site: emoji é coisa antiga.
+# ---------------------------------------------------------------------------
+ICONES = {
+    # Início.
+    "inicio": '<path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/>',
+    # Casa e Cozinha.
+    "casa": '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    # Eletrodomésticos (tomada).
+    "eletrodomesticos": '<path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/>',
+    # Eletrônicos (laptop).
+    "eletronicos": '<path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/>',
+    # Roupas (camisa).
+    "roupas": '<path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/>',
+    # Fila (clapperboard).
+    "fila": '<path d="M20.2 6 3 11l-.9-2.4c-.3-1.1.3-2.2 1.3-2.5l13.5-4c1.1-.3 2.2.3 2.5 1.3Z"/><path d="m6.2 5.3 3.1 3.9"/><path d="m12.4 3.4 3.1 4"/><path d="M3 11h18v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+    # Para aprovar (relógio).
+    "aprovar": '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    # Em divulgação (megafone).
+    "divulgacao": '<path d="m3 11 18-5v12L3 14v-3z"/><path d="M11.6 16.8a3 3 0 1 1-5.8-1.6"/>',
+    # Estatísticas (gráfico de colunas).
+    "estatisticas": '<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="M18 17V9"/><path d="M13 17V5"/><path d="M8 17v-3"/>',
+    # Links (elo).
+    "links": '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+    # Configurações (engrenagem).
+    "config": '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
+    # Logo (robô).
+    "bot": '<rect width="18" height="10" x="3" y="11" rx="2"/><circle cx="12" cy="5" r="2"/><path d="M12 7v4"/><line x1="8" x2="8" y1="16" y2="16"/><line x1="16" x2="16" y1="16" y2="16"/>',
+    # Busca (lupa).
+    "busca": '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+    # Copiar.
+    "copiar": '<rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>',
+    # Abrir link externo.
+    "externo": '<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>',
+    # Rodando (play) / Parar (pause).
+    "play": '<polygon points="6 3 20 12 6 21 6 3"/>',
+    "pause": '<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>',
+    # Estrela de avaliação (preenchida).
+    "estrela": '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+    # Seta para baixo (menor preço).
+    "seta-baixo": '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
+    # Agendador (calendário).
+    "calendario": '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
+    # Dica (lâmpada).
+    "dica": '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+}
+
+
+def icone(nome, tamanho=18, cheio=False):
+    """Devolve o SVG inline de um ícone Lucide, minimalista e sem emoji.
+
+    Tamanho em px; herda a cor do texto ao redor. Com cheio=True o
+    ícone sai preenchido (só a estrela de avaliação usa isso).
+    """
+    corpo = ICONES.get(nome, "")
+    preenchimento = "currentColor" if cheio else "none"
+    return (f'<svg class="icone" width="{tamanho}" height="{tamanho}" viewBox="0 0 24 24" '
+            f'fill="{preenchimento}" stroke="currentColor" stroke-width="2" '
+            f'stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{corpo}</svg>')
 
 
 def grupo_valido(slug):
@@ -983,7 +1048,7 @@ def testar_conexao_telegram(grupo, chat_id):
     url = f"https://api.telegram.org/bot{token}/sendMessage"
     dados = urllib.parse.urlencode(
         {"chat_id": chat_id,
-         "text": "✅ Teste do AureonBot! Se você está lendo isso, o bot está conectado a este grupo."}
+         "text": "Teste do AureonBot! Se você está lendo isso, o bot está conectado a este grupo."}
     ).encode("utf-8")
     pedido = urllib.request.Request(url, data=dados)
     try:
@@ -1051,16 +1116,16 @@ CSS = """
 body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; background: radial-gradient(1100px 480px at 75% -10%, rgba(47,230,167,0.08), transparent 60%), #05080a; color: #f2f5f3; }
 a { color: #2fe6a7; text-decoration: none; }
 .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: 240px; background: #0a0f0c; border-right: 1px solid #1c2420; padding: 20px 14px; overflow-y: auto; }
-.logo { font-size: 20px; font-weight: 800; margin: 4px 8px 20px; }
+.logo { display: flex; align-items: center; gap: 8px; font-size: 20px; font-weight: 800; margin: 4px 8px 20px; }
 .logo span { color: #2fe6a7; }
-.menu a { display: block; padding: 10px 12px; border-radius: 12px; color: #c9d4cd; margin-bottom: 4px; }
+.menu a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; color: #c9d4cd; margin-bottom: 4px; }
 .menu a.ativo { background: #0e2b1f; color: #2fe6a7; border: 1px solid #1d5c40; }
 .menu .secao { font-size: 11px; letter-spacing: 2px; color: #6b7a70; margin: 18px 8px 8px; }
 .main { margin-left: 240px; padding: 20px 28px 40px; min-height: 100vh; }
 .topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
 .topo h1 { margin: 0; font-size: 27px; font-weight: 800; letter-spacing: -0.02em; }
 .topo h1 span { color: #2fe6a7; }
-.pill { display: inline-block; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; letter-spacing: .04em; }
+.pill { display: inline-flex; align-items: center; gap: 6px; line-height: 1; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; letter-spacing: .04em; }
 .pill.on { background: linear-gradient(180deg, #123f2c, #0e2b1f); color: #2fe6a7; border: 1px solid #1d5c40; box-shadow: 0 0 16px rgba(47,230,167,0.20); }
 .pill.off { background: #2a1414; color: #f08a8a; border: 1px solid #5c1d1d; }
 .grade { display: grid; gap: 14px; }
@@ -1159,9 +1224,25 @@ table.tabela-fila td:nth-child(2) { font-weight: 650; }
 .rank-item .nome { flex: 1; font-weight: 650; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .rank-item .grupo { color: #93a89b; font-size: 13px; white-space: nowrap; }
 .rank-item .vezes { color: #2fe6a7; font-weight: 800; white-space: nowrap; }
+/* Ícones minimalistas (SVG inline, estilo Lucide): herdam a cor do
+   texto ao redor e ficam alinhados com ele. Nada de emoji. */
+.icone { display: inline-block; vertical-align: -3px; flex: 0 0 auto; }
+.menu a svg.icone { vertical-align: 0; }
+.logo svg.icone { vertical-align: 0; }
+.btn svg.icone { vertical-align: -3px; margin-right: 6px; }
+.btn.peq svg.icone { margin-right: 4px; }
+h2 svg.icone { vertical-align: -4px; margin-right: 6px; }
+.rotulo-chip svg.icone { vertical-align: -3px; margin-right: 4px; }
+.selo svg.icone { vertical-align: -2px; margin-right: 3px; }
+.info svg.icone { vertical-align: -2px; margin-right: 2px; }
+.orb-mini svg.icone { display: block; vertical-align: 0; }
+.pill svg.icone { vertical-align: 0; }
+/* Linha do status do grupo: rótulo, pill e botão na mesma linha,
+   todos centralizados na vertical — nada um acima do outro. */
+.status-linha { align-items: center; }
 @media (max-width: 900px) {
   .sidebar { position: static; width: auto; border-right: none; border-bottom: 1px solid #1c2420; padding: 12px; }
-  .menu a { display: inline-block; margin: 2px; }
+  .menu a { display: inline-flex; align-items: center; gap: 6px; margin: 2px; }
   .main { margin-left: 0; padding: 16px; }
   .g4 { grid-template-columns: repeat(2, 1fr); }
   .gprod { grid-template-columns: repeat(2, 1fr); }
@@ -1179,41 +1260,47 @@ table.tabela-fila td:nth-child(2) { font-weight: 650; }
 .hero .olho { font-size: 11px; letter-spacing: 3px; font-weight: 800; color: #a78bfa; text-transform: uppercase; }
 .hero h2 { margin: 8px 0 6px; font-size: 34px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.12; max-width: 580px; }
 .hero p { margin: 0 0 16px; color: #b8c6bb; font-size: 15px; max-width: 520px; }
-.hero .esfera { position: absolute; right: 54px; top: 50%; width: 150px; height: 150px; margin-top: -75px; border-radius: 50%; background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), rgba(255,255,255,0.08) 32%, rgba(167,139,250,0.28) 58%, rgba(47,230,167,0.16) 78%, rgba(255,255,255,0.03)); border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 0 60px rgba(167,139,250,0.35), 0 0 90px rgba(47,230,167,0.14), inset 0 0 30px rgba(255,255,255,0.08); }
+.hero .esfera { position: absolute; right: 54px; top: 50%; transform: translateY(-50%); width: 150px; height: 150px; border-radius: 50%; background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), rgba(255,255,255,0.08) 32%, rgba(167,139,250,0.28) 58%, rgba(47,230,167,0.16) 78%, rgba(255,255,255,0.03)); border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 0 60px rgba(167,139,250,0.35), 0 0 90px rgba(47,230,167,0.14), inset 0 0 30px rgba(255,255,255,0.08); }
 .stats-nexora { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
 .stat .rotulo-stat { font-size: 11.5px; letter-spacing: 1.5px; text-transform: uppercase; color: #93a89b; font-weight: 700; }
 .stat .num { font-size: 32px; }
 .stat .detalhe { font-size: 12.5px; color: #2fe6a7; font-weight: 700; margin-top: 2px; }
-.stat.destaque { border: 1px solid rgba(167,139,250,0.45); background: linear-gradient(180deg, rgba(167,139,250,0.12), rgba(47,230,167,0.05)); box-shadow: 0 10px 28px rgba(0,0,0,0.35), 0 0 24px rgba(167,139,250,0.12); }
-.cartao.destaque { grid-column: span 2; border: 1px solid rgba(167,139,250,0.45); background: linear-gradient(180deg, rgba(167,139,250,0.12), rgba(47,230,167,0.05)); box-shadow: 0 10px 28px rgba(0,0,0,0.35), 0 0 24px rgba(167,139,250,0.12); }
+.stat.destaque { border: 1px solid rgba(167,139,250,0.35); background: linear-gradient(180deg, rgba(167,139,250,0.08), rgba(47,230,167,0.05)); box-shadow: 0 10px 28px rgba(0,0,0,0.35), 0 0 24px rgba(167,139,250,0.08); }
+.cartao.destaque { grid-column: span 2; border: 1px solid rgba(167,139,250,0.35); background: linear-gradient(180deg, rgba(167,139,250,0.08), rgba(47,230,167,0.05)); box-shadow: 0 10px 28px rgba(0,0,0,0.35), 0 0 24px rgba(167,139,250,0.08); }
 .grafico { margin-top: 16px; }
 .grafico svg { width: 100%; height: auto; display: block; }
 .grafico .eixo { font-size: 11px; fill: #93a89b; }
 .colar-link input { transition: border-color .25s ease, box-shadow .25s ease; }
-.colar-link input:focus { border-color: #a78bfa; box-shadow: 0 0 0 3px rgba(167,139,250,0.22), 0 0 18px rgba(167,139,250,0.28), 0 0 0 3px rgba(47,230,167,0.10); }
+.colar-link input:focus { border-color: #a78bfa; box-shadow: 0 0 0 3px rgba(167,139,250,0.22), 0 0 14px rgba(167,139,250,0.20); }
 /* --- Reforma agressiva: menta + violeta em TODAS as telas (NEXORA,
    CloudPeak, VELION, SaaS). O menta continua a cor principal; o
-   violeta é o segundo acento. Mesma linguagem em tudo: bento,
-   glassmorphism discreto, gradientes, glow, tipografia grande. --- */
-/* Barra lateral: mesma estrutura e ordem, acentos enriquecidos. */
-.menu a:hover { background: linear-gradient(90deg, rgba(47,230,167,0.10), rgba(167,139,250,0.10)); color: #f2f5f3; }
-.menu a.ativo { background: linear-gradient(90deg, rgba(47,230,167,0.20), rgba(167,139,250,0.20)); color: #2fe6a7; border: 1px solid rgba(167,139,250,0.45); box-shadow: 0 0 16px rgba(167,139,250,0.18), 0 0 16px rgba(47,230,167,0.12); }
-.menu .secao { color: #9a93c0; }
-.logo span { background: linear-gradient(90deg, #2fe6a7, #a78bfa); -webkit-background-clip: text; background-clip: text; color: transparent; }
+   violeta é acento pontual. Correção 2026-12-09: menos colorido —
+   o violeta saiu dos hovers e da barra lateral, ficando só onde
+   faz sentido (heros, destaque, acento por grupo). --- */
+/* Barra lateral: mesma estrutura e ordem, acento só no item ativo. */
+.menu a:hover { background: rgba(47,230,167,0.08); color: #f2f5f3; }
+.menu a.ativo { background: #0e2b1f; color: #2fe6a7; border: 1px solid #1d5c40; box-shadow: 0 0 16px rgba(47,230,167,0.18); }
+.menu .secao { color: #6b7a70; }
+.logo span { color: #2fe6a7; }
 /* Linha de gradiente sob o topo de cada tela. */
 .topo::after { content: ""; flex-basis: 100%; height: 2px; border-radius: 2px; background: linear-gradient(90deg, #2fe6a7, #a78bfa, transparent 75%); }
-/* Hero por tela: mesma família do hero da inicial, com brilho próprio. */
-.hero-tela { position: relative; overflow: hidden; border-radius: 24px; padding: 24px 28px; margin-bottom: 16px; border: 1px solid rgba(255,255,255,0.09); box-shadow: 0 14px 34px rgba(0,0,0,0.4); }
-.hero-tela.menta { background: radial-gradient(560px 200px at 88% 0%, rgba(47,230,167,0.22), transparent 60%), radial-gradient(420px 180px at 5% 100%, rgba(167,139,250,0.10), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); }
-.hero-tela.violeta { background: radial-gradient(560px 200px at 88% 0%, rgba(167,139,250,0.28), transparent 60%), radial-gradient(420px 180px at 5% 100%, rgba(47,230,167,0.12), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); }
-.hero-tela.misto { background: radial-gradient(560px 200px at 88% 0%, rgba(167,139,250,0.26), transparent 60%), radial-gradient(500px 200px at 8% 100%, rgba(47,230,167,0.18), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); }
+/* Hero por tela: mesma família do hero da inicial, com brilho próprio.
+   Altura mínima e respiro à direita para a bolha (orbe) nunca
+   encostar nas bordas nem no texto. */
+.hero-tela { position: relative; overflow: hidden; border-radius: 24px; padding: 24px 112px 24px 28px; min-height: 132px; margin-bottom: 16px; border: 1px solid rgba(255,255,255,0.09); box-shadow: 0 14px 34px rgba(0,0,0,0.4); }
+.hero-tela.menta { background: radial-gradient(560px 200px at 88% 0%, rgba(47,230,167,0.20), transparent 60%), radial-gradient(420px 180px at 5% 100%, rgba(167,139,250,0.06), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); }
+.hero-tela.violeta { background: radial-gradient(560px 200px at 88% 0%, rgba(167,139,250,0.24), transparent 60%), radial-gradient(420px 180px at 5% 100%, rgba(47,230,167,0.07), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); }
+.hero-tela.misto { background: radial-gradient(560px 200px at 88% 0%, rgba(167,139,250,0.22), transparent 60%), radial-gradient(500px 200px at 8% 100%, rgba(47,230,167,0.12), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); }
 .hero-tela .olho { font-size: 11px; letter-spacing: 3px; font-weight: 800; color: #a78bfa; text-transform: uppercase; }
 .hero-tela.menta .olho { color: #2fe6a7; }
 .hero-tela h2 { margin: 8px 0 6px; font-size: 30px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.12; }
 .hero-tela p { margin: 0; color: #b8c6bb; font-size: 15px; max-width: 640px; }
 .hero-tela p + p { margin-top: 8px; }
 .hero-tela .linha { margin-top: 14px; }
-.orb-mini { position: absolute; right: 28px; top: 50%; width: 64px; height: 64px; margin-top: -32px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 28px; background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.5), rgba(255,255,255,0.06) 34%, rgba(167,139,250,0.30) 60%, rgba(47,230,167,0.16) 80%); border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 0 36px rgba(167,139,250,0.30), 0 0 50px rgba(47,230,167,0.12); }
+/* A bolha (orbe) fica PERFEITAMENTE centralizada na vertical do
+   hero: top 50% + translateY(-50%), sem margem que desalinhe.
+   O ícone dentro dela é centralizado pelo flex. */
+.orb-mini { position: absolute; right: 28px; top: 50%; transform: translateY(-50%); width: 64px; height: 64px; line-height: 0; margin: 0; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.5), rgba(255,255,255,0.06) 34%, rgba(167,139,250,0.30) 60%, rgba(47,230,167,0.16) 80%); border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 0 36px rgba(167,139,250,0.30), 0 0 50px rgba(47,230,167,0.12); }
 .orb-mini.gc-casa { background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), rgba(47,230,167,0.32) 58%, rgba(47,230,167,0.10) 85%); box-shadow: 0 0 36px rgba(47,230,167,0.35); }
 .orb-mini.gc-eletrodomesticos { background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), rgba(167,139,250,0.34) 58%, rgba(167,139,250,0.10) 85%); box-shadow: 0 0 36px rgba(167,139,250,0.38); }
 .orb-mini.gc-eletronicos { background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), rgba(167,139,250,0.30) 55%, rgba(47,230,167,0.22) 82%); box-shadow: 0 0 36px rgba(167,139,250,0.32), 0 0 50px rgba(47,230,167,0.14); }
@@ -1225,12 +1312,12 @@ table.tabela-fila td:nth-child(2) { font-weight: 650; }
 .gc-eletrodomesticos::before { background: linear-gradient(90deg, #a78bfa, rgba(167,139,250,0.15)); }
 .gc-eletronicos::before { background: linear-gradient(90deg, #2fe6a7, #a78bfa); }
 .gc-roupas::before { background: linear-gradient(90deg, #a78bfa, #2fe6a7); }
-.cartao.gc-casa:hover, .cartao.gc-eletrodomesticos:hover, .cartao.gc-eletronicos:hover, .cartao.gc-roupas:hover { border-color: rgba(167,139,250,0.45); box-shadow: 0 14px 32px rgba(0,0,0,0.4), 0 0 20px rgba(47,230,167,0.10), 0 0 20px rgba(167,139,250,0.12); }
-/* Cartões de produto: barra de gradiente e glow duplo no hover. */
+.cartao.gc-casa:hover, .cartao.gc-eletrodomesticos:hover, .cartao.gc-eletronicos:hover, .cartao.gc-roupas:hover { border-color: rgba(47,230,167,0.45); box-shadow: 0 14px 32px rgba(0,0,0,0.4), 0 0 20px rgba(47,230,167,0.12); }
+/* Cartões de produto: barra de gradiente e glow só em menta no hover. */
 .prod { position: relative; }
 .prod::before { content: ""; position: absolute; top: 0; left: 14px; right: 14px; height: 3px; border-radius: 99px; background: linear-gradient(90deg, #2fe6a7, #a78bfa); opacity: 0; transition: opacity .3s ease; }
 .prod:hover::before { opacity: 1; }
-.prod:hover { transform: translateY(-4px); border-color: rgba(167,139,250,0.55); box-shadow: 0 18px 34px rgba(0,0,0,0.5), 0 0 22px rgba(47,230,167,0.14), 0 0 22px rgba(167,139,250,0.16); }
+.prod:hover { transform: translateY(-4px); border-color: rgba(47,230,167,0.45); box-shadow: 0 18px 34px rgba(0,0,0,0.5), 0 0 22px rgba(47,230,167,0.14); }
 .prod:hover img { transform: scale(1.08); }
 .prod .preco b { text-shadow: 0 0 14px rgba(47,230,167,0.35); }
 /* Botão violeta (segundo acento). */
@@ -1238,18 +1325,18 @@ table.tabela-fila td:nth-child(2) { font-weight: 650; }
 .btn.violeta:hover { box-shadow: 0 0 0 1px rgba(167,139,250,0.8), 0 8px 26px rgba(167,139,250,0.4); }
 /* Títulos de seção: variante violeta para Em divulgação. */
 .titulo-secao.violeta::after { background: linear-gradient(90deg, rgba(167,139,250,0.45), transparent); }
-/* Fila: "Sai agora" com gradiente forte, tabela e pills com glow duplo. */
-.sai-agora { background: radial-gradient(420px 160px at 90% 0%, rgba(167,139,250,0.24), transparent 60%), radial-gradient(380px 160px at 0% 100%, rgba(47,230,167,0.16), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); border-left: 3px solid #a78bfa; box-shadow: 0 14px 34px rgba(0,0,0,0.4), 0 0 30px rgba(167,139,250,0.16), 0 0 30px rgba(47,230,167,0.10); }
+/* Fila: "Sai agora" com brilho suave, tabela e pills só em menta. */
+.sai-agora { background: radial-gradient(420px 160px at 90% 0%, rgba(167,139,250,0.14), transparent 60%), radial-gradient(380px 160px at 0% 100%, rgba(47,230,167,0.10), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); border-left: 3px solid #a78bfa; box-shadow: 0 14px 34px rgba(0,0,0,0.4), 0 0 24px rgba(167,139,250,0.10); }
 .sai-agora h3 { background: linear-gradient(90deg, #f2f5f3 55%, #2fe6a7); -webkit-background-clip: text; background-clip: text; color: transparent; }
-table.tabela-fila tbody tr:hover td { background: linear-gradient(90deg, rgba(47,230,167,0.07), rgba(167,139,250,0.07)); }
-.grupo-pills a:hover { background: linear-gradient(135deg, rgba(47,230,167,0.16), rgba(167,139,250,0.16)); border-color: rgba(167,139,250,0.6); box-shadow: 0 0 18px rgba(167,139,250,0.25), 0 0 18px rgba(47,230,167,0.14); }
-.grupo-pills a.ativo { background: linear-gradient(135deg, rgba(47,230,167,0.18), rgba(167,139,250,0.18)); border-color: rgba(167,139,250,0.55); box-shadow: 0 0 18px rgba(167,139,250,0.22); }
-/* Listas e chips: hover com gradiente menta→violeta. */
-.envio:hover { background: linear-gradient(90deg, rgba(47,230,167,0.06), rgba(167,139,250,0.06)); }
-.rank-item:hover { background: linear-gradient(90deg, rgba(47,230,167,0.06), rgba(167,139,250,0.06)); }
-.clique-chip:hover { border-color: rgba(167,139,250,0.5); box-shadow: 0 0 16px rgba(167,139,250,0.16), 0 0 16px rgba(47,230,167,0.10); }
-.rank-num { background: linear-gradient(135deg, rgba(47,230,167,0.28), rgba(167,139,250,0.28)); border-color: rgba(167,139,250,0.55); }
-tbody tr:hover td { background: linear-gradient(90deg, rgba(47,230,167,0.05), rgba(167,139,250,0.05)); }
+table.tabela-fila tbody tr:hover td { background: rgba(47,230,167,0.07); }
+.grupo-pills a:hover { background: rgba(47,230,167,0.12); border-color: rgba(47,230,167,0.55); box-shadow: 0 0 16px rgba(47,230,167,0.20); }
+.grupo-pills a.ativo { background: #0e2b1f; color: #2fe6a7; border-color: #1d5c40; box-shadow: 0 0 16px rgba(47,230,167,0.18); }
+/* Listas e chips: hover só em menta. */
+.envio:hover { background: rgba(47,230,167,0.05); }
+.rank-item:hover { background: rgba(47,230,167,0.05); }
+.clique-chip:hover { border-color: rgba(47,230,167,0.4); box-shadow: 0 0 14px rgba(47,230,167,0.12); }
+.rank-num { background: rgba(47,230,167,0.14); border-color: rgba(47,230,167,0.35); }
+tbody tr:hover td { background: rgba(47,230,167,0.04); }
 /* Cartão com barra em gradiente (Últimos envios, Top 5, Detalhes, info). */
 .borda-grad { position: relative; }
 .borda-grad::before { content: ""; position: absolute; top: 0; left: 20px; right: 20px; height: 3px; border-radius: 99px; background: linear-gradient(90deg, #2fe6a7, #a78bfa); }
@@ -1294,16 +1381,28 @@ def _preco_txt(item):
 
 
 def _info_txt(item):
+    """Linha de info do card: vendidos, avaliação (ícone de estrela),
+    desconto e vezes postado. Só entram números aqui, então o
+    retorno já é HTML seguro e não precisa de escapar no uso."""
     partes = []
+    try:
+        vendidos = int(item.get("vendidos") or 0)
+    except (TypeError, ValueError):
+        vendidos = 0
     if item.get("vendidos") is not None:
-        partes.append(f"{item.get('vendidos')} vendidos")
+        partes.append(f"{vendidos} vendidos")
     if item.get("avaliacao"):
-        partes.append(f"⭐ {item.get('avaliacao')}")
+        try:
+            avaliacao = float(item.get("avaliacao"))
+        except (TypeError, ValueError):
+            avaliacao = 0
+        if avaliacao:
+            partes.append(f"{icone('estrela', 13, cheio=True)} {avaliacao}")
     desconto = _desconto(item)
     if desconto:
         partes.append(f"-{desconto}%")
     if item.get("vezes_postado"):
-        partes.append(f"postado {item.get('vezes_postado')}x")
+        partes.append(f"postado {int(item.get('vezes_postado') or 0)}x")
     return " · ".join(partes)
 
 
@@ -1321,7 +1420,7 @@ def _cartao_produto(item, grupo, indice, aba, voltar=None):
         foto = f'<img src="{escapar(item.get("imagem", ""))}" alt="">'
     selo = ""
     if aba == "aprovar" and eh_menor_preco(grupo, item):
-        selo = '<span class="selo">⬇ menor preço já visto</span><br>'
+        selo = f'<span class="selo">{icone("seta-baixo", 12)} menor preço já visto</span><br>'
     if aba == "aprovar":
         botoes = f"""
           <div class="botoes">
@@ -1338,7 +1437,7 @@ def _cartao_produto(item, grupo, indice, aba, voltar=None):
         {foto}
         <div class="nome">{escapar(item.get("nome", ""))}</div>
         <div class="preco">{_preco_txt(item)}</div>
-        <div class="info">{escapar(_info_txt(item))}</div>
+        <div class="info">{_info_txt(item)}</div>
         {selo}
         {botoes}
       </div>"""
@@ -1434,30 +1533,30 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         if cfg.get("rodando"):
             rodando_n += 1
 
-    def item_menu(t, rotulo, href):
+    def item_menu(t, nome_icone, rotulo, href):
         classe = "ativo" if tela == t else ""
-        return f'<a class="{classe}" href="{href}">{rotulo}</a>'
+        return f'<a class="{classe}" href="{href}">{icone(nome_icone, 17)}<span>{rotulo}</span></a>'
 
     menu_grupos = "".join(
         f'<a class="{"ativo" if tela == "grupo" and grupo == g else ""}" '
-        f'href="/?tela=grupo&grupo={g}">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</a>'
+        f'href="/?tela=grupo&grupo={g}">{icone(GRUPOS[g]["icone"], 17)}<span>{GRUPOS[g]["nome"]}</span></a>'
         for g in GRUPOS)
     sidebar = f"""
     <div class="sidebar">
-      <div class="logo">🤖 Aureon<span>Bot</span></div>
+      <div class="logo">{icone("bot", 22)} Aureon<span>Bot</span></div>
       <div class="menu">
         <div class="secao">MENU</div>
-        {item_menu("inicio", "🏠 Início", "/?tela=inicio")}
+        {item_menu("inicio", "inicio", "Início", "/?tela=inicio")}
         <div class="secao">GRUPOS</div>
         {menu_grupos}
         <div class="secao">ACOMPANHAR</div>
-        {item_menu("fila", "🎬 Fila", "/?tela=fila&grupo=" + grupo)}
-        {item_menu("aprovar", "⏳ Para aprovar", "/?tela=aprovar")}
-        {item_menu("divulgacao", "📣 Em divulgação", "/?tela=divulgacao")}
-        {item_menu("estatisticas", "📊 Estatísticas", "/?tela=estatisticas")}
-        {item_menu("links", "🔗 Links", "/?tela=links")}
+        {item_menu("fila", "fila", "Fila", "/?tela=fila&grupo=" + grupo)}
+        {item_menu("aprovar", "aprovar", "Para aprovar", "/?tela=aprovar")}
+        {item_menu("divulgacao", "divulgacao", "Em divulgação", "/?tela=divulgacao")}
+        {item_menu("estatisticas", "estatisticas", "Estatísticas", "/?tela=estatisticas")}
+        {item_menu("links", "links", "Links", "/?tela=links")}
         <div class="secao">CONFIGURAR</div>
-        {item_menu("config", "⚙️ Configurações", "/?tela=config")}
+        {item_menu("config", "config", "Configurações", "/?tela=config")}
       </div>
     </div>"""
 
@@ -1473,7 +1572,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             classe = "on" if r["config"].get("rodando") else "off"
             cartoes_grupos += f"""
             <div class="cartao gc-{g}">
-              <h2>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</h2>
+              <h2>{icone(GRUPOS[g]["icone"], 18)} {GRUPOS[g]["nome"]}</h2>
               <p class="muted">{r["pendentes"]} para aprovar · {r["aprovados"]} em divulgação</p>
               <div class="linha"><span class="pill {classe}">{status}</span>
               <a href="/?tela=grupo&grupo={g}"><button class="btn peq" type="button">Abrir</button></a></div>
@@ -1525,12 +1624,14 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
     elif tela == "grupo":
         config = carregar_config(grupo)
         pend, aprov, post, paus = listas_grupo(grupo)
-        titulo = f"{GRUPOS[grupo]['icone']} {GRUPOS[grupo]['nome']}"
+        titulo = GRUPOS[grupo]["nome"]
         rodando = bool(config.get("rodando", True))
-        status = f'<span class="pill {"on" if rodando else "off"}">{"Rodando" if rodando else "Parado"}</span>'
-        botao = (f'<form method="post" action="/desligar" style="display:inline;"><input type="hidden" name="grupo" value="{grupo}"><button class="btn sec" type="submit">Parar</button></form>'
+        status = (f'<span class="pill {"on" if rodando else "off"}">'
+                  f'{icone("play", 13) if rodando else icone("pause", 13)} '
+                  f'{"Rodando" if rodando else "Parado"}</span>')
+        botao = (f'<form method="post" action="/desligar" style="display:inline;"><input type="hidden" name="grupo" value="{grupo}"><button class="btn sec" type="submit">{icone("pause", 15)} Parar</button></form>'
                  if rodando else
-                 f'<form method="post" action="/ligar" style="display:inline;"><input type="hidden" name="grupo" value="{grupo}"><button class="btn" type="submit">Começar a rodar</button></form>')
+                 f'<form method="post" action="/ligar" style="display:inline;"><input type="hidden" name="grupo" value="{grupo}"><button class="btn" type="submit">{icone("play", 15)} Começar a rodar</button></form>')
         pausados_html = ""
         if paus:
             linhas = "".join(
@@ -1547,15 +1648,15 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             proximo_html = ""
         conteudo = f"""
         <div class="hero-tela misto">
-          <div class="orb-mini gc-{grupo}">{GRUPOS[grupo]["icone"]}</div>
+          <div class="orb-mini gc-{grupo}">{icone(GRUPOS[grupo]["icone"], 30)}</div>
           <div class="olho">Grupo · {escapar(config.get("categoria", ""))}</div>
           <h2><span class="gradiente-texto">{escapar(GRUPOS[grupo]["nome"])}</span></h2>
           <p class="muted" id="resumo-grupo" data-grupo="{grupo}">{len(pend)} para aprovar · {len(aprov)} em divulgação · {len(post)} já postados · {config.get("intervalo_minutos", 5)} min entre mensagens</p>
           {proximo_html}
-          <div class="linha"><div><div class="rotulo">Status</div><div style="margin-top:6px;">{status}</div></div>{botao}</div>
+          <div class="linha status-linha"><span class="rotulo">Status</span>{status}{botao}</div>
         </div>
         <div class="linha" style="margin-bottom: 14px;">
-          <form method="post" action="/buscar" style="flex:1;"><input type="hidden" name="grupo" value="{grupo}"><button class="btn bloco" type="submit">🔍 Buscar novas ofertas</button></form>
+          <form method="post" action="/buscar" style="flex:1;"><input type="hidden" name="grupo" value="{grupo}"><button class="btn bloco" type="submit">{icone("busca", 16)} Buscar novas ofertas</button></form>
           <form method="post" action="/limpar_postados" style="flex:1;" onsubmit="return confirm('Limpar o histórico de já postados? O bot pode postar os mesmos itens de novo.')"><input type="hidden" name="grupo" value="{grupo}"><button class="btn sec bloco" type="submit">Limpar histórico de já postados</button></form>
         </div>
         <div class="grade g2" style="margin-top: 14px;">
@@ -1573,7 +1674,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
               <label class="check"><input type="checkbox" name="auto_aprovar" value="1" {"checked" if config.get("auto_aprovar") else ""}> Aprovar no automático <span class="muted">— os novos vão direto para divulgação</span></label>
               <label class="check"><input type="checkbox" name="pausar_sem_venda" value="1" {"checked" if config.get("pausar_sem_venda") else ""}> Pausar item sem venda</label>
               <label style="font-size:12px;color:#8fa398;font-weight:700;margin:12px 0 4px;">Modelo da mensagem</label>
-              <textarea name="modelo_mensagem" rows="4" placeholder="{{titulo}}&#10;&#10;{{nome}}&#10;&#10;De {{preco_antigo}} por {{preco_novo}} 🔥&#10;Frete grátis 🚚&#10;&#10;{{link}}">{escapar(config.get("modelo_mensagem", ""))}</textarea>
+              <textarea name="modelo_mensagem" rows="4" placeholder="{{titulo}}&#10;&#10;{{nome}}&#10;&#10;De {{preco_antigo}} por {{preco_novo}}&#10;Frete grátis&#10;&#10;{{link}}">{escapar(config.get("modelo_mensagem", ""))}</textarea>
               <small class="muted">Vazio = formato atual. Use {{titulo}} {{nome}} {{preco_antigo}} {{preco_novo}} {{link}}.</small>
               <button class="btn bloco" type="submit">Salvar</button>
             </form>
@@ -1583,7 +1684,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             <p class="muted" style="margin:4px 0 10px;">Cole só o link e o painel busca foto, preço e vendidos.</p>
             <div class="linha-compacta colar-link">
               <input id="link_busca" placeholder="https://s.shopee.com.br/..." autocomplete="off">
-              <button class="btn" type="button" onclick="buscarProduto()">Buscar</button>
+              <button class="btn" type="button" onclick="buscarProduto()">{icone("busca", 15)} Buscar</button>
             </div>
             <div id="resultado_busca"></div>
             <form method="post" action="/adicionar"><input type="hidden" name="grupo" value="{grupo}">
@@ -1627,7 +1728,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         ordem = ordem_fila(aprov_fila, indice_fila)
         proximo = proximo_a_sair(aprov_fila, indice_fila)
         pills = "".join(
-            f'<a class="{"ativo" if g == grupo else ""}" href="/?tela=fila&grupo={g}">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</a>'
+            f'<a class="{"ativo" if g == grupo else ""}" href="/?tela=fila&grupo={g}">{icone(GRUPOS[g]["icone"], 17)}<span>{GRUPOS[g]["nome"]}</span></a>'
             for g in GRUPOS)
 
         def _linha_fila(pos, item, destaque=False):
@@ -1644,7 +1745,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
                     f'<td>{_preco_txt(item)}</td><td>{int(item.get("vezes_postado") or 0)}x</td>'
                     f'<td>{cliques}</td><td>{tag}</td>'
                     f'<td><span class="link-curto">{url_curta}</span> '
-                    f'<button class="btn sec peq" type="button" onclick="copiarLink(\'{url_curta}\', this)">Copiar</button></td></tr>')
+                    f'<button class="btn sec peq" type="button" onclick="copiarLink(\'{url_curta}\', this)">{icone("copiar", 13)} Copiar</button></td></tr>')
 
         if proximo:
             codigo_p = registrar_link_clique(grupo, proximo)
@@ -1653,7 +1754,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             <div class="cartao sai-agora"><div class="cabecalho-secao"><h2>Sai agora</h2><span class="tag agora">próximo envio</span></div>
               <h3 style="margin-top:10px;">{escapar(proximo.get("nome", ""))}</h3>
               <p>{_preco_txt(proximo)} · postado {int(proximo.get("vezes_postado") or 0)}x · {cliques_da_oferta(grupo, proximo)} cliques</p>
-              <p><span class="link-curto">{url_p}</span> <button class="btn sec peq" type="button" onclick="copiarLink('{url_p}', this)">Copiar link curto</button></p>
+              <p><span class="link-curto">{url_p}</span> <button class="btn sec peq" type="button" onclick="copiarLink('{url_p}', this)">{icone("copiar", 13)} Copiar link curto</button></p>
             </div>"""
         elif aprov_fila:
             sai_agora = '<div class="cartao"><h2>Sai agora</h2><p class="muted">Todos em divulgação estão em descanso (postados há menos de 3 dias). A fila volta sozinha quando o prazo passar.</p></div>'
@@ -1690,9 +1791,9 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             ja_foi = '<div class="cartao secao-fila"><h2>Já foi</h2><p class="muted">Nada postado ainda neste grupo.</p></div>'
         conteudo = f"""
         <div class="hero-tela misto">
-          <div class="orb-mini">🎬</div>
+          <div class="orb-mini">{icone("fila", 30)}</div>
           <div class="olho">Fila em tempo real</div>
-          <h2>A <span class="gradiente-texto">fila</span> do grupo</h2>
+          <h2>A fila do grupo</h2>
           <p>O que sai agora, o que vem depois e o que já foi — sem repetir a mesma oferta por 3 dias.</p>
         </div>
         <div class="grupo-pills">{pills}</div>
@@ -1710,7 +1811,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             convite = cfg_g.get("link_convite", "")
             cartoes_links += f"""
             <div class="cartao gc-{g}">
-              <h2>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</h2>
+              <h2>{icone(GRUPOS[g]["icone"], 18)} {GRUPOS[g]["nome"]}</h2>
               <p class="muted">{len(aprov_g)} em divulgação · {total_cliques_grupo(g)} cliques contados</p>
               <form method="post" action="/salvar-convite"><input type="hidden" name="grupo" value="{g}"><input type="hidden" name="voltar" value="/?tela=links">
                 <label style="font-size:12px;color:#8fa398;font-weight:700;">Link de convite do grupo</label>
@@ -1719,12 +1820,12 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
                   <button class="btn" type="submit">Salvar</button>
                 </div>
               </form>
-              <div style="margin-top:10px;"><button class="btn sec peq" type="button" onclick="copiarLink('{escapar(convite)}', this)" {"disabled" if not convite else ""}>Copiar link de convite</button>
-              <a href="{escapar(convite)}" target="_blank" rel="noopener"><button class="btn violeta peq" type="button" {"disabled" if not convite else ""}>Abrir grupo</button></a></div>
+              <div style="margin-top:10px;"><button class="btn sec peq" type="button" onclick="copiarLink('{escapar(convite)}', this)" {"disabled" if not convite else ""}>{icone("copiar", 13)} Copiar link de convite</button>
+              <a href="{escapar(convite)}" target="_blank" rel="noopener"><button class="btn violeta peq" type="button" {"disabled" if not convite else ""}>{icone("externo", 13)} Abrir grupo</button></a></div>
             </div>"""
         conteudo = f"""
         <div class="hero-tela violeta">
-          <div class="orb-mini">🔗</div>
+          <div class="orb-mini">{icone("links", 30)}</div>
           <div class="olho">Divulgação · todos os grupos</div>
           <h2>Seus <span class="gradiente-texto">links</span></h2>
           <p>Os links de convite dos seus grupos, tudo num lugar só. Cole o link de convite de cada grupo (t.me/...) e copie quando precisar divulgar.</p>
@@ -1740,13 +1841,13 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             pend, aprov, _post, _paus = listas_grupo(g)
             itens = pend if tela == "aprovar" else aprov
             total_itens += len(itens)
-            secoes += f'<h2 class="titulo-secao{" violeta" if tela == "divulgacao" else ""}">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]} ({len(itens)})</h2>'
+            secoes += f'<h2 class="titulo-secao{" violeta" if tela == "divulgacao" else ""}">{icone(GRUPOS[g]["icone"], 20)} {GRUPOS[g]["nome"]} ({len(itens)})</h2>'
             secoes += _grade_produtos(itens, g, aba, "Nenhum item aqui.",
                                       voltar="/?tela=aprovar" if tela == "aprovar" else "/?tela=divulgacao")
         if tela == "aprovar":
             hero_ap = f"""
         <div class="hero-tela menta">
-          <div class="orb-mini">⏳</div>
+          <div class="orb-mini">{icone("aprovar", 30)}</div>
           <div class="olho">Aprovação · todos os grupos</div>
           <h2>Para <span class="gradiente-texto">aprovar</span></h2>
           <p>Confira cada oferta e confirme só as que valem a pena — as confirmadas entram na fila e saem em rodízio, sem repetir por 3 dias.</p>
@@ -1755,7 +1856,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         else:
             hero_ap = f"""
         <div class="hero-tela violeta">
-          <div class="orb-mini">📣</div>
+          <div class="orb-mini">{icone("divulgacao", 30)}</div>
           <div class="olho">Divulgação · todos os grupos</div>
           <h2>Em <span class="gradiente-texto">divulgação</span></h2>
           <p>O que o bot já está postando em rodízio nos grupos — cada item sai na vez dele.</p>
@@ -1783,7 +1884,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         aviso_est = f'<div class="erro">{escapar(erro_est)}</div>' if erro_est else ""
         cliques_chips = "".join(
             f'<div class="clique-chip"><div class="num">{total_cliques_grupo(g)}</div>'
-            f'<div class="rotulo-chip">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</div></div>'
+            f'<div class="rotulo-chip">{icone(GRUPOS[g]["icone"], 14)} {GRUPOS[g]["nome"]}</div></div>'
             for g in GRUPOS)
         top_c = top_cliques(limite=5)
         if top_c:
@@ -1797,7 +1898,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             linhas_c = '<p class="muted">Nenhum clique contado ainda.</p>'
         conteudo = f"""
         <div class="hero-tela misto">
-          <div class="orb-mini">📊</div>
+          <div class="orb-mini">{icone("estatisticas", 30)}</div>
           <div class="olho">Estatísticas · Shopee</div>
           <h2>O que está <span class="gradiente-texto">vendendo</span></h2>
           <p>Pedidos, comissão e cliques — valores estimados da API da Shopee, atualizados 1x por dia.</p>
@@ -1831,23 +1932,23 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             pend_g, aprov_g, post_g, _paus = listas_grupo(g)
             rodando_g = bool(cfg_g.get("rodando", True))
             cartoes_cfg += (
-                f'<div class="cartao gc-{g}"><div class="cabecalho-secao"><h2>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</h2>'
-                f'<span class="pill {"on" if rodando_g else "off"}">{"Rodando" if rodando_g else "Parado"}</span></div>'
+                f'<div class="cartao gc-{g}"><div class="cabecalho-secao"><h2>{icone(GRUPOS[g]["icone"], 18)} {GRUPOS[g]["nome"]}</h2>'
+                f'<span class="pill {"on" if rodando_g else "off"}">{icone("play", 12) if rodando_g else icone("pause", 12)} {"Rodando" if rodando_g else "Parado"}</span></div>'
                 f'<p class="muted">{GRUPOS[g]["categoria"]} · {cfg_g.get("desconto_minimo", 40)}% · '
                 f'{cfg_g.get("vendas_minimas", 500)} vendidos · {cfg_g.get("intervalo_minutos", 5)} min</p>'
                 f'<p class="muted">{len(pend_g)} para aprovar · {len(aprov_g)} em divulgação · {len(post_g)} já postados</p>'
                 f'<a href="/?tela=grupo&grupo={g}"><button class="btn violeta peq" type="button">Abrir configurações</button></a></div>')
         conteudo = f'''<div class="hero-tela menta">
-          <div class="orb-mini">⚙️</div>
+          <div class="orb-mini">{icone("config", 30)}</div>
           <div class="olho">Configurações · todos os grupos</div>
-          <h2>Ajuste <span class="gradiente-texto">fino</span></h2>
+          <h2>Ajuste fino</h2>
           <p>Desconto mínimo, vendas, intervalo entre mensagens e modo automático de cada grupo.</p>
         </div>
         <div class="grade g2">{cartoes_cfg}</div>
         <div class="grade g2" style="margin-top: 14px;">
-          <div class="cartao borda-grad"><h2>🗓️ Agendador de Tarefas</h2>
+          <div class="cartao borda-grad"><h2>{icone("calendario", 18)} Agendador de Tarefas</h2>
           <p class="muted">Para o bot publicar sozinho, crie uma tarefa no Agendador de Tarefas do Windows por grupo: <b>py main.py --grupo casa</b> — troque o grupo em cada tarefa.</p></div>
-          <div class="cartao borda-grad"><h2>💡 Dica</h2>
+          <div class="cartao borda-grad"><h2>{icone("dica", 18)} Dica</h2>
           <p class="muted">Deixe o painel em “Rodando” e o PC ligado no horário das tarefas. Itens confirmados em “Para aprovar” entram na fila e saem em rodízio, sem repetir por 3 dias.</p></div>
         </div>'''
 
