@@ -70,7 +70,12 @@ GRUPOS = {
         "nome": "Eletrônicos",
         "icone": "💻",
         "categoria": "Eletrônicos",
-        "palavras": ["fone", "celular", "notebook", "tv", "tablet"],
+        # Peças de PC e eletrônicos: placa de vídeo, RAM, gabinete,
+        # headset, SSD, teclado, mouse, monitor, processador...
+        "palavras": ["fone", "headset", "celular", "notebook",
+                     "placa de video", "memoria ram", "ssd", "gabinete",
+                     "teclado", "mouse", "monitor", "processador",
+                     "tv", "tablet"],
     },
     "roupas": {
         "nome": "Roupas",
@@ -787,17 +792,16 @@ def buscar_ofertas_shopee():
 
         # 2) Reserva: busca por palavra, só se a busca por categoria
         #    não trouxe nada (ou se a categoria não é conhecida).
+        #    Antes ele parava na primeira palavra que trouxesse algo
+        #    — no grupo Eletrônicos, era sempre "fone", e placa de
+        #    vídeo, RAM, gabinete etc. nunca eram buscados. Agora ele
+        #    busca TODAS as palavras do grupo (só a página 1 de cada,
+        #    para não demorar demais) e junta tudo, sem repetir.
         if not ofertas:
             for palavra in _palavras_grupo():
-                for pagina in range(1, 3):
-                    nos, tem_proxima = _buscar_por_palavra(palavra, pagina=pagina)
-                    if not nos:
-                        break
+                nos, _tem_proxima = _buscar_por_palavra(palavra, pagina=1)
+                if nos:
                     _adicionar(nos)
-                    if not tem_proxima:
-                        break
-                if ofertas:
-                    break
 
         if ofertas:
             break
