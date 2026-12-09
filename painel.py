@@ -69,6 +69,8 @@ def arquivos_grupo(grupo):
         "aprovados": os.path.join(PASTA, f"aprovados{sufixo}.json"),
         "pausados": os.path.join(PASTA, f"pausados{sufixo}.json"),
         "cancelados": os.path.join(PASTA, f"cancelados{sufixo}.json"),
+        "historico_precos": os.path.join(PASTA, f"historico-precos{sufixo}.json"),
+        "cliques": os.path.join(PASTA, f"cliques{sufixo}.json"),
     }
 
 
@@ -84,6 +86,9 @@ PADRAO = {
     "telegram_chat_id": "",
     "pausar_sem_venda": False,
     "pausar_sem_venda_dias": 7,
+    "auto_aprovar": False,
+    "modelo_mensagem": "",
+    "link_convite": "",
 }
 
 
@@ -126,6 +131,9 @@ def carregar_config(grupo):
         config["pausar_sem_venda_dias"] = 90
     config["rodando"] = bool(config.get("rodando", True))
     config["pausar_sem_venda"] = bool(config.get("pausar_sem_venda", False))
+    config["auto_aprovar"] = bool(config.get("auto_aprovar", False))
+    config["modelo_mensagem"] = str(config.get("modelo_mensagem", "") or "")[:2000]
+    config["link_convite"] = str(config.get("link_convite", "") or "").strip()[:500]
     return config
 
 
@@ -436,6 +444,202 @@ def formatar_reais(valor):
         return "—"
     texto = f"{valor:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
     return "R$ " + texto
+
+
+# ---------------------------------------------------------------------------
+# Cliques — link curto próprio do painel (/r/<codigo>)
+# ---------------------------------------------------------------------------
+# O painel roda no PC do Joaquim em localhost:8000, então ninguém do
+# grupo consegue abrir um link localhost. Por isso o BOT continua
+# postando o link direto da Shopee no Telegram — o link curto do
+# painel serve só para medir cliques quando o link é usado a partir
+# do painel (ex.: na página de Links). Nenhum número é inventado:
+# sem clique, o contador fica em 0. O código é determinístico
+# (nome+link), então a mesma oferta sempre tem o mesmo código.
+# Arquivo cliques-<grupo>.json: {codigo: {nome, link, cliques,
+# ultimo_clique}}.
+
+_TRAVA_CLIQUES = __import__("threading").Lock()
+
+
+def codigo_clique(grupo, item):
+    """Código curto e fixo de uma oferta (10 caracteres)."""
+    base = (grupo_valido(grupo) + "|"
+            + str(item.get("nome", "")).strip().lower() + "|"
+            + str(item.get("link_afiliado", "")).strip())
+    return hashlib.sha256(base.encode("utf-8")).hexdigest()[:10]
+
+
+def carregar_cliques(grupo):
+    """Lê o registro de cliques de um grupo. Sem arquivo, vazio."""
+    try:
+        with open(arquivos_grupo(grupo)["cliques"], encoding="utf-8") as arquivo:
+            dados = json.load(arquivo)
+        if isinstance(dados, dict):
+            return dados
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+    return {}
+
+
+def _salvar_cliques(grupo, registro):
+    with open(arquivos_grupo(grupo_valido(grupo))["cliques"], "w",
+              encoding="utf-8") as arquivo:
+        json.dump(registro, arquivo, ensure_ascii=False, indent=2)
+
+
+def registrar_link_clique(grupo, item):
+    """Garante que a oferta tem um código no registro de cliques e
+    devolve o código. Não zera o contador se já existir."""
+    grupo = grupo_valido(grupo)
+    codigo = codigo_clique(grupo, item)
+    with _TRAVA_CLIQUES:
+        registro = carregar_cliques(grupo)
+        entrada = registro.get(codigo) or {}
+        entrada["nome"] = item.get("nome", entrada.get("nome", ""))
+        entrada["link"] = item.get("link_afiliado", entrada.get("link", ""))
+        entrada["cliques"] = int(entrada.get("cliques") or 0)
+        registro[codigo] = entrada
+        _salvar_cliques(grupo, registro)
+    return codigo
+
+
+def cliques_da_oferta(grupo, item):
+    """Quantos cliques o link curto dessa oferta já teve (0 se nenhum)."""
+    return int((carregar_cliques(grupo).get(codigo_clique(grupo, item)) or {}).get("cliques") or 0)
+
+
+def total_cliques_grupo(grupo):
+    """Total de cliques contados nos links curtos de um grupo."""
+    return sum(int(e.get("cliques") or 0)
+               for e in carregar_cliques(grupo).values())
+
+
+def registrar_clique(codigo):
+    """Soma 1 clique no código e devolve o link de destino, ou None
+    se o código não existe em nenhum grupo."""
+    with _TRAVA_CLIQUES:
+        for grupo in GRUPOS:
+            registro = carregar_cliques(grupo)
+            entrada = registro.get(codigo)
+            if entrada and entrada.get("link"):
+                entrada["cliques"] = int(entrada.get("cliques") or 0) + 1
+                entrada["ultimo_clique"] = time.time()
+                _salvar_cliques(grupo, registro)
+                return entrada["link"]
+    return None
+
+
+def top_cliques(grupo=None, limite=5):
+    """Ofertas mais clicadas (por grupo ou de todos os grupos)."""
+    grupos = [grupo_valido(grupo)] if grupo else list(GRUPOS)
+    todas = []
+    for g in grupos:
+        for codigo, entrada in carregar_cliques(g).items():
+            todas.append({"grupo": g, "codigo": codigo,
+                          "nome": entrada.get("nome", ""),
+                          "link": entrada.get("link", ""),
+                          "cliques": int(entrada.get("cliques") or 0)})
+    todas.sort(key=lambda e: -e["cliques"])
+    return todas[:limite]
+
+
+# ---------------------------------------------------------------------------
+# Histórico de preços — selo "menor preço já visto" no card do pendente
+# ---------------------------------------------------------------------------
+# O histórico é escrito pelo main.py a cada busca
+# (historico-precos-<grupo>.json). Aqui só lemos: o preço atual é o
+# menor já visto quando é igual ao menor registrado. Nunca bloqueia
+# a aprovação — só informa.
+
+def carregar_historico_precos(grupo):
+    """Lê o histórico de preços de um grupo. Sem arquivo, vazio."""
+    try:
+        with open(arquivos_grupo(grupo)["historico_precos"], encoding="utf-8") as arquivo:
+            dados = json.load(arquivo)
+        if isinstance(dados, dict):
+            return dados
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+    return {}
+
+
+def eh_menor_preco(grupo, item):
+    """True quando o preço atual do item é o menor já visto dele."""
+    historico = carregar_historico_precos(grupo)
+    itemid = str(item.get("itemid") or "").strip()
+    chave = itemid if itemid else chave_oferta(item)
+    registro = historico.get(chave) or {}
+    try:
+        menor = float(registro.get("menor_preco")) if registro.get("menor_preco") is not None else None
+    except (TypeError, ValueError):
+        menor = None
+    if menor is None:
+        return False
+    try:
+        preco = float(item.get("preco_novo") or 0)
+    except (TypeError, ValueError):
+        return False
+    return preco > 0 and preco <= menor
+
+
+# ---------------------------------------------------------------------------
+# Fila — ordem do rodízio e descanso de 3 dias
+# ---------------------------------------------------------------------------
+# Mesma regra do main.py (DIAS_SEM_REPETIR = 3): item postado há
+# menos de 3 dias é pulado na rodada. Aqui só mostramos a ordem.
+
+DIAS_SEM_REPETIR = 3
+
+
+def _ultima_postagem(item):
+    try:
+        return float(item.get("ultima_postagem") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def pode_postar(item, dias=DIAS_SEM_REPETIR):
+    """True quando o item pode sair de novo (nunca postado ou
+    última postagem há mais de `dias` dias)."""
+    ultimo = _ultima_postagem(item)
+    if not ultimo:
+        return True
+    return (time.time() - ultimo) >= dias * 86400
+
+
+def dias_descanso(item, dias=DIAS_SEM_REPETIR):
+    """Quantos dias faltam para o item poder sair de novo (0 = já pode)."""
+    ultimo = _ultima_postagem(item)
+    if not ultimo:
+        return 0
+    falta = dias - (time.time() - ultimo) / 86400
+    if falta <= 0:
+        return 0
+    return int(falta) + (1 if falta % 1 else 0)
+
+
+def ordem_fila(aprovados, indice):
+    """Aprovados na ordem do rodízio, começando no ponteiro.
+
+    Devolve lista de (posição, item), girando a lista para o
+    ponteiro ficar em primeiro.
+    """
+    if not aprovados:
+        return []
+    indice = int(indice or 0) % len(aprovados)
+    return [((indice + i) % len(aprovados),
+             aprovados[(indice + i) % len(aprovados)])
+            for i in range(len(aprovados))]
+
+
+def proximo_a_sair(aprovados, indice):
+    """O próximo item que pode ser postado, na ordem do rodízio,
+    ou None se todos estiverem em descanso."""
+    for _pos, item in ordem_fila(aprovados, indice):
+        if pode_postar(item):
+            return item
+    return None
 
 
 # ---------------------------------------------------------------------------
@@ -895,6 +1099,29 @@ th { color: #8fa398; font-size: 12px; letter-spacing: 1px; }
 .toast.erro { background: #2a1414; color: #f08a8a; border-color: #5c1d1d; }
 .check { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 14px; }
 .check input { width: auto; }
+.selo { display: inline-block; background: #0e2b1f; color: #2fe6a7; border: 1px solid #1d5c40; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 700; margin-top: 4px; }
+.campos { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
+.campos label { font-size: 12px; color: #8fa398; font-weight: 700; margin: 10px 0 4px; }
+.campos input, .campos select { padding: 9px 10px; font-size: 14px; }
+textarea { width: 100%; padding: 10px 12px; border: 1px solid #2a352e; border-radius: 12px; font-size: 13px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; background: #0a0f0c; color: #f2f5f3; resize: vertical; }
+textarea:focus { outline: none; border-color: #2fe6a7; }
+details.manual { margin-top: 10px; border-top: 1px solid #1c2420; padding-top: 10px; }
+details.manual summary { cursor: pointer; color: #8fa398; font-size: 13px; font-weight: 700; }
+details.manual summary:hover { color: #2fe6a7; }
+.linha-compacta { display: flex; gap: 8px; align-items: center; }
+.linha-compacta input { flex: 1; }
+.linha-compacta .btn { margin-top: 0; white-space: nowrap; }
+.cabecalho-secao { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.cabecalho-secao h2 { margin: 0; }
+.secao-fila { margin-top: 14px; }
+.tag { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
+.tag.agora { background: #0e2b1f; color: #2fe6a7; border: 1px solid #1d5c40; }
+.tag.espera { background: #0a0f0c; color: #8fa398; border: 1px solid #2a352e; }
+.tag.descanso { background: #2a1414; color: #f08a8a; border: 1px solid #5c1d1d; }
+.grupo-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.grupo-pills a { padding: 7px 12px; border-radius: 999px; border: 1px solid #2a352e; color: #c9d4cd; font-size: 13px; font-weight: 700; }
+.grupo-pills a.ativo { background: #0e2b1f; color: #2fe6a7; border-color: #1d5c40; }
+.link-curto { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 13px; word-break: break-all; }
 @media (max-width: 900px) {
   .sidebar { position: static; width: auto; border-right: none; border-bottom: 1px solid #1c2420; padding: 12px; }
   .menu a { display: inline-block; margin: 2px; }
@@ -963,6 +1190,9 @@ def _cartao_produto(item, grupo, indice, aba, voltar=None):
     foto = ""
     if item.get("imagem"):
         foto = f'<img src="{escapar(item.get("imagem", ""))}" alt="">'
+    selo = ""
+    if aba == "aprovar" and eh_menor_preco(grupo, item):
+        selo = '<span class="selo">⬇ menor preço já visto</span><br>'
     if aba == "aprovar":
         botoes = f"""
           <div class="botoes">
@@ -980,6 +1210,7 @@ def _cartao_produto(item, grupo, indice, aba, voltar=None):
         <div class="nome">{escapar(item.get("nome", ""))}</div>
         <div class="preco">{_preco_txt(item)}</div>
         <div class="info">{escapar(_info_txt(item))}</div>
+        {selo}
         {botoes}
       </div>"""
 
@@ -1030,9 +1261,11 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         <div class="secao">GRUPOS</div>
         {menu_grupos}
         <div class="secao">ACOMPANHAR</div>
+        {item_menu("fila", "🎬 Fila", "/?tela=fila&grupo=" + grupo)}
         {item_menu("aprovar", "⏳ Para aprovar", "/?tela=aprovar")}
         {item_menu("divulgacao", "📣 Em divulgação", "/?tela=divulgacao")}
         {item_menu("estatisticas", "📊 Estatísticas", "/?tela=estatisticas")}
+        {item_menu("links", "🔗 Links", "/?tela=links")}
         <div class="secao">CONFIGURAR</div>
         {item_menu("config", "⚙️ Configurações", "/?tela=config")}
       </div>
@@ -1097,53 +1330,74 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
                 f'<td><form class="ajax-form" method="post" action="/reativar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="id" value="{escapar(id_estavel(item))}"><input type="hidden" name="indice" value="{i}"><input type="hidden" name="voltar" value="{escapar("/?tela=grupo&grupo=" + grupo)}"><button class="btn peq" type="submit">Voltar a divulgar</button></form></td></tr>'
                 for i, item in enumerate(paus))
             pausados_html = f'<div class="cartao"><h2>Pausados ({len(paus)})</h2><table><tr><th>Produto</th><th></th></tr>{linhas}</table></div>'
+        proximo = proximo_a_sair(aprov, config.get("indice_rodizio", 0))
+        if proximo:
+            proximo_html = f'<p class="muted">Próximo a sair: <b style="color:#f2f5f3;">{escapar(proximo.get("nome", ""))}</b> · {_preco_txt(proximo)}</p>'
+        elif aprov:
+            proximo_html = '<p class="muted">Todos em divulgação estão em descanso (postados há menos de 3 dias).</p>'
+        else:
+            proximo_html = ""
         conteudo = f"""
         <div class="cartao">
           <div class="linha"><div><h2>Status</h2>{status}</div>{botao}</div>
           <p class="muted" id="resumo-grupo" data-grupo="{grupo}">{len(pend)} para aprovar · {len(aprov)} em divulgação · {len(post)} já postados · {config.get("intervalo_minutos", 5)} min entre mensagens</p>
+          {proximo_html}
           <form method="post" action="/buscar"><input type="hidden" name="grupo" value="{grupo}"><button class="btn bloco" type="submit">🔍 Buscar novas ofertas</button></form>
           <form method="post" action="/limpar_postados" onsubmit="return confirm('Limpar o histórico de já postados? O bot pode postar os mesmos itens de novo.')"><input type="hidden" name="grupo" value="{grupo}"><button class="btn sec bloco" type="submit">Limpar histórico de já postados</button></form>
         </div>
         <div class="grade g2" style="margin-top: 14px;">
           <div class="cartao">
-            <h2>Configurações</h2>
+            <div class="cabecalho-secao"><h2>Configurações</h2><span class="muted">do grupo</span></div>
             <form method="post" action="/salvar"><input type="hidden" name="grupo" value="{grupo}">
-              <label>Categoria</label><input name="categoria" value="{escapar(config.get("categoria", ""))}">
-              <label>Desconto mínimo (%)</label><input name="desconto_minimo" type="number" min="1" max="90" value="{escapar(config.get("desconto_minimo", 40))}">
-              <label>Vendas mínimas</label><input name="vendas_minimas" type="number" min="0" value="{escapar(config.get("vendas_minimas", 500))}">
-              <label>Tempo entre mensagens (min)</label><input name="intervalo_minutos" type="number" min="1" max="1440" value="{escapar(config.get("intervalo_minutos", 5))}">
-              <label>Ofertas por rodada</label><input name="ofertas_por_rodada" type="number" min="1" max="20" value="{escapar(config.get("ofertas_por_rodada", 1))}">
+              <div class="campos">
+                <div><label>Desconto mínimo (%)</label><input name="desconto_minimo" type="number" min="1" max="90" value="{escapar(config.get("desconto_minimo", 40))}"></div>
+                <div><label>Vendas mínimas</label><input name="vendas_minimas" type="number" min="0" value="{escapar(config.get("vendas_minimas", 500))}"></div>
+                <div><label>Tempo entre mensagens (min)</label><input name="intervalo_minutos" type="number" min="1" max="1440" value="{escapar(config.get("intervalo_minutos", 5))}"></div>
+                <div><label>Ofertas por rodada</label><input name="ofertas_por_rodada" type="number" min="1" max="20" value="{escapar(config.get("ofertas_por_rodada", 1))}"></div>
+                <div><label>Categoria</label><input name="categoria" value="{escapar(config.get("categoria", ""))}"></div>
+                <div><label>Sem venda em (dias)</label><input name="pausar_sem_venda_dias" type="number" min="1" max="90" value="{escapar(config.get("pausar_sem_venda_dias", 7))}"></div>
+              </div>
+              <label class="check"><input type="checkbox" name="auto_aprovar" value="1" {"checked" if config.get("auto_aprovar") else ""}> Aprovar no automático <span class="muted">— os novos vão direto para divulgação</span></label>
               <label class="check"><input type="checkbox" name="pausar_sem_venda" value="1" {"checked" if config.get("pausar_sem_venda") else ""}> Pausar item sem venda</label>
-              <label>Sem venda em (dias)</label><input name="pausar_sem_venda_dias" type="number" min="1" max="90" value="{escapar(config.get("pausar_sem_venda_dias", 7))}">
-              <small class="muted">Desligado por padrão. Quando ligado, o bot pausa sozinho o item aprovado há mais dias que esse prazo e sem venda no período.</small>
+              <label style="font-size:12px;color:#8fa398;font-weight:700;margin:12px 0 4px;">Modelo da mensagem</label>
+              <textarea name="modelo_mensagem" rows="4" placeholder="{{titulo}}&#10;&#10;{{nome}}&#10;&#10;De {{preco_antigo}} por {{preco_novo}} 🔥&#10;Frete grátis 🚚&#10;&#10;{{link}}">{escapar(config.get("modelo_mensagem", ""))}</textarea>
+              <small class="muted">Vazio = formato atual. Use {{titulo}} {{nome}} {{preco_antigo}} {{preco_novo}} {{link}}.</small>
               <button class="btn bloco" type="submit">Salvar</button>
             </form>
           </div>
           <div class="cartao">
-            <h2>Colar link do produto</h2>
-            <p class="muted">Cole só o link e o painel busca foto, preço, desconto e vendidos.</p>
-            <label>Link de afiliado</label>
-            <input id="link_busca" placeholder="https://s.shopee.com.br/..." autocomplete="off">
-            <button class="btn bloco" type="button" onclick="buscarProduto()">Buscar produto</button>
+            <div class="cabecalho-secao"><h2>Colar link do produto</h2></div>
+            <p class="muted" style="margin:4px 0 10px;">Cole só o link e o painel busca foto, preço e vendidos.</p>
+            <div class="linha-compacta">
+              <input id="link_busca" placeholder="https://s.shopee.com.br/..." autocomplete="off">
+              <button class="btn" type="button" onclick="buscarProduto()">Buscar</button>
+            </div>
             <div id="resultado_busca"></div>
             <form method="post" action="/adicionar"><input type="hidden" name="grupo" value="{grupo}">
-              <label>Nome do produto</label><input id="nome" name="nome" placeholder="Ex.: Air Fryer 4L" required>
-              <label>Preço antigo (R$)</label><input id="preco_antigo" name="preco_antigo" placeholder="499,90" required>
-              <label>Preço novo (R$)</label><input id="preco_novo" name="preco_novo" placeholder="279,90" required>
-              <label>Link de afiliado</label><input id="link_afiliado" name="link_afiliado" placeholder="Cole o link da Shopee aqui" required>
-              <label>Categoria</label><input id="categoria_item" name="categoria_item" value="{escapar(config.get("categoria", ""))}">
-              <input type="hidden" id="vendidos" name="vendidos" value="">
-              <input type="hidden" id="imagem" name="imagem" value="">
-              <button class="btn bloco" type="submit">Adicionar para aprovar</button>
+              <details class="manual">
+                <summary>Preencher à mão</summary>
+                <div class="campos">
+                  <div><label>Nome do produto</label><input id="nome" name="nome" placeholder="Ex.: Air Fryer 4L" required></div>
+                  <div><label>Categoria</label><input id="categoria_item" name="categoria_item" value="{escapar(config.get("categoria", ""))}"></div>
+                  <div><label>Preço antigo (R$)</label><input id="preco_antigo" name="preco_antigo" placeholder="499,90" required></div>
+                  <div><label>Preço novo (R$)</label><input id="preco_novo" name="preco_novo" placeholder="279,90" required></div>
+                </div>
+                <label style="font-size:12px;color:#8fa398;font-weight:700;margin:10px 0 4px;">Link de afiliado</label>
+                <input id="link_afiliado" name="link_afiliado" placeholder="Cole o link da Shopee aqui" required>
+                <input type="hidden" id="vendidos" name="vendidos" value="">
+                <input type="hidden" id="imagem" name="imagem" value="">
+                <button class="btn bloco" type="submit">Adicionar para aprovar</button>
+              </details>
             </form>
           </div>
         </div>
         <div class="cartao" style="margin-top: 14px;">
-          <h2>Conectar ao grupo no Telegram</h2>
-          <p class="muted">Coloque o @AureonBot como administrador do grupo e informe o ID do grupo (pega com o @getmyid_bot dentro do grupo).</p>
+          <div class="cabecalho-secao"><h2>Telegram</h2><span class="muted">@AureonBot como administrador do grupo</span></div>
           <form method="post" action="/testar-conexao"><input type="hidden" name="grupo" value="{grupo}">
-            <label>ID do grupo</label><input name="telegram_chat_id" placeholder="-100..." value="{escapar(config.get("telegram_chat_id", ""))}">
-            <button class="btn bloco" type="submit">Testar conexão</button>
+            <div class="linha-compacta" style="margin-top:10px;">
+              <input name="telegram_chat_id" placeholder="ID do grupo (-100...)" value="{escapar(config.get("telegram_chat_id", ""))}">
+              <button class="btn" type="submit">Testar conexão</button>
+            </div>
           </form>
         </div>
         <h2 id="titulo-aprovar" style="margin: 24px 0 12px;">Para aprovar ({len(pend)})</h2>
@@ -1151,6 +1405,107 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         <h2 id="titulo-divulgacao" style="margin: 24px 0 12px;">Em divulgação ({len(aprov)})</h2>
         {_grade_produtos(aprov, grupo, "divulgacao", "Nenhum item em divulgação. Confirme itens em Para aprovar.")}
         <div style="margin-top: 14px;">{pausados_html}</div>"""
+
+    elif tela == "fila":
+        titulo = "Fila"
+        config_fila = carregar_config(grupo)
+        _pend, aprov_fila, _post, _paus = listas_grupo(grupo)
+        indice_fila = int(config_fila.get("indice_rodizio", 0) or 0)
+        ordem = ordem_fila(aprov_fila, indice_fila)
+        proximo = proximo_a_sair(aprov_fila, indice_fila)
+        pills = "".join(
+            f'<a class="{"ativo" if g == grupo else ""}" href="/?tela=fila&grupo={g}">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</a>'
+            for g in GRUPOS)
+
+        def _linha_fila(pos, item, destaque=False):
+            codigo = registrar_link_clique(grupo, item)
+            url_curta = f"http://localhost:8000/r/{codigo}"
+            cliques = cliques_da_oferta(grupo, item)
+            if pode_postar(item):
+                tag = '<span class="tag espera">Aguardando</span>'
+                if destaque:
+                    tag = '<span class="tag agora">Sai agora</span>'
+            else:
+                tag = f'<span class="tag descanso">Em descanso — volta em {dias_descanso(item)} dia(s)</span>'
+            return (f'<tr><td>{pos + 1}º</td><td>{escapar(item.get("nome", ""))}</td>'
+                    f'<td>{_preco_txt(item)}</td><td>{int(item.get("vezes_postado") or 0)}x</td>'
+                    f'<td>{cliques}</td><td>{tag}</td>'
+                    f'<td><span class="link-curto">{url_curta}</span> '
+                    f'<button class="btn sec peq" type="button" onclick="copiarLink(\'{url_curta}\', this)">Copiar</button></td></tr>')
+
+        if proximo:
+            codigo_p = registrar_link_clique(grupo, proximo)
+            url_p = f"http://localhost:8000/r/{codigo_p}"
+            sai_agora = f"""
+            <div class="cartao"><div class="cabecalho-secao"><h2>Sai agora</h2><span class="tag agora">próximo envio</span></div>
+              <h3 style="margin-top:10px;">{escapar(proximo.get("nome", ""))}</h3>
+              <p>{_preco_txt(proximo)} · postado {int(proximo.get("vezes_postado") or 0)}x · {cliques_da_oferta(grupo, proximo)} cliques</p>
+              <p><span class="link-curto">{url_p}</span> <button class="btn sec peq" type="button" onclick="copiarLink('{url_p}', this)">Copiar link curto</button></p>
+            </div>"""
+        elif aprov_fila:
+            sai_agora = '<div class="cartao"><h2>Sai agora</h2><p class="muted">Todos em divulgação estão em descanso (postados há menos de 3 dias). A fila volta sozinha quando o prazo passar.</p></div>'
+        else:
+            sai_agora = '<div class="cartao"><h2>Sai agora</h2><p class="muted">Nenhum item em divulgação. Confirme itens em Para aprovar.</p></div>'
+        if ordem:
+            linhas_depois = "".join(
+                _linha_fila(i, item, destaque=(proximo is not None and item is proximo))
+                for i, (_pos, item) in enumerate(ordem))
+            vem_depois = f"""
+            <div class="cartao secao-fila"><h2>Vem depois</h2>
+              <p class="muted">Na ordem do rodízio. Item em descanso é pulado na rodada e volta quando o prazo de 3 dias passar.</p>
+              <table><tr><th>#</th><th>Produto</th><th>Preço</th><th>Postado</th><th>Cliques</th><th>Status</th><th>Link curto</th></tr>{linhas_depois}</table>
+            </div>"""
+        else:
+            vem_depois = ""
+        ja_foi_itens = [it for it in aprov_fila if int(it.get("vezes_postado") or 0) > 0]
+        ja_foi_itens.sort(key=lambda it: -_ultima_postagem(it))
+        if ja_foi_itens:
+            def _data(ts):
+                try:
+                    return time.strftime("%d/%m %H:%M", time.localtime(float(ts)))
+                except (TypeError, ValueError):
+                    return "—"
+            linhas_foi = "".join(
+                f'<tr><td>{escapar(it.get("nome", ""))}</td><td>{int(it.get("vezes_postado") or 0)}x</td>'
+                f'<td>{_data(_ultima_postagem(it))}</td><td>{cliques_da_oferta(grupo, it)}</td></tr>'
+                for it in ja_foi_itens)
+            ja_foi = f"""
+            <div class="cartao secao-fila"><h2>Já foi</h2>
+              <table><tr><th>Produto</th><th>Vezes postado</th><th>Última postagem</th><th>Cliques</th></tr>{linhas_foi}</table>
+            </div>"""
+        else:
+            ja_foi = '<div class="cartao secao-fila"><h2>Já foi</h2><p class="muted">Nada postado ainda neste grupo.</p></div>'
+        conteudo = f"""
+        <div class="grupo-pills">{pills}</div>
+        <p class="muted">Cliques: — (o bot posta o link direto da Shopee no grupo. Os cliques só são contados quando alguém abre o link curto do painel — e o painel roda só no seu PC, então por enquanto fica —. Para contar de verdade, o painel precisa estar na internet.)</p>
+        {sai_agora}
+        {vem_depois}
+        {ja_foi}"""
+
+    elif tela == "links":
+        titulo = "Links"
+        cartoes_links = ""
+        for g in GRUPOS:
+            cfg_g = carregar_config(g)
+            _p, aprov_g, _post, _paus = listas_grupo(g)
+            convite = cfg_g.get("link_convite", "")
+            cartoes_links += f"""
+            <div class="cartao">
+              <h2>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</h2>
+              <p class="muted">{len(aprov_g)} em divulgação · {total_cliques_grupo(g)} cliques contados</p>
+              <form method="post" action="/salvar-convite"><input type="hidden" name="grupo" value="{g}"><input type="hidden" name="voltar" value="/?tela=links">
+                <label style="font-size:12px;color:#8fa398;font-weight:700;">Link de convite do grupo</label>
+                <div class="linha-compacta" style="margin-top:4px;">
+                  <input name="link_convite" placeholder="https://t.me/..." value="{escapar(convite)}">
+                  <button class="btn" type="submit">Salvar</button>
+                </div>
+              </form>
+              <div style="margin-top:10px;"><button class="btn sec peq" type="button" onclick="copiarLink('{escapar(convite)}', this)" {"disabled" if not convite else ""}>Copiar link de convite</button>
+              <a href="{escapar(convite)}" target="_blank" rel="noopener"><button class="btn sec peq" type="button" {"disabled" if not convite else ""}>Abrir grupo</button></a></div>
+            </div>"""
+        conteudo = f"""
+        <p class="muted">Os links de convite dos seus grupos, tudo num lugar só. Cole o link de convite de cada grupo (t.me/...) e copie quando precisar divulgar.</p>
+        <div class="grade g2">{cartoes_links}</div>"""
 
     elif tela in ("aprovar", "divulgacao"):
         titulo = "Para aprovar" if tela == "aprovar" else "Em divulgação"
@@ -1182,6 +1537,16 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         else:
             linhas = "".join('<tr><td>—</td><td>—</td><td>—</td><td>—</td></tr>' for _ in range(5))
         aviso_est = f'<div class="erro">{escapar(erro_est)}</div>' if erro_est else ""
+        cliques_grupos = "".join(
+            f'<tr><td>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</td><td>{total_cliques_grupo(g)}</td></tr>'
+            for g in GRUPOS)
+        top_c = top_cliques(limite=5)
+        if top_c:
+            linhas_c = "".join(
+                f'<tr><td>{escapar(c.get("nome", ""))}</td><td>{GRUPOS[c["grupo"]]["nome"]}</td><td>{c.get("cliques", 0)}</td></tr>'
+                for c in top_c)
+        else:
+            linhas_c = '<tr><td colspan="3" class="muted">Nenhum clique contado ainda.</td></tr>'
         conteudo = f"""
         {aviso_est}
         <div class="linha" style="margin-bottom: 14px;"><div class="linha">{periodos}</div>
@@ -1197,7 +1562,12 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         </div>
         <div class="cartao" style="margin-top: 14px;"><h2>Detalhes de cliques</h2><p class="muted">Cliques por origem não estão disponíveis pela API da Shopee.</p></div>
         <div class="cartao" style="margin-top: 14px;"><h2>Meus Top 5 produtos</h2>
-        <table><tr><th>Produto</th><th>Itens vendidos</th><th>Comissão est. (R$)</th><th>Ação</th></tr>{linhas}</table></div>"""
+        <table><tr><th>Produto</th><th>Itens vendidos</th><th>Comissão est. (R$)</th><th>Ação</th></tr>{linhas}</table></div>
+        <div class="cartao" style="margin-top: 14px;"><h2>Cliques pelos links do painel</h2>
+        <p class="muted">O bot posta o link direto da Shopee no grupo, então esses cliques só contam quando alguém abre o link curto do painel (/r/...). O painel roda só no seu PC (localhost), então por enquanto fica —. Para contar de verdade, o painel precisa estar na internet.</p>
+        <table><tr><th>Grupo</th><th>Cliques</th></tr>{cliques_grupos}</table>
+        <h3 style="margin-top: 14px;">Ofertas mais clicadas</h3>
+        <table><tr><th>Produto</th><th>Grupo</th><th>Cliques</th></tr>{linhas_c}</table></div>"""
 
     elif tela == "config":
         titulo = "Configurações"
@@ -1253,6 +1623,27 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
     aviso.textContent = mensagem;
     document.body.appendChild(aviso);
     setTimeout(function () {{ aviso.remove(); }}, 4000);
+  }}
+  function copiarLink(texto, botao) {{
+    if (!texto) {{ mostrarToast("Nada para copiar.", true); return; }}
+    function pronto() {{
+      mostrarToast("Link copiado!");
+      if (botao) {{
+        var original = botao.textContent;
+        botao.textContent = "Copiado!";
+        setTimeout(function () {{ botao.textContent = original; }}, 1500);
+      }}
+    }}
+    if (navigator.clipboard && navigator.clipboard.writeText) {{
+      navigator.clipboard.writeText(texto).then(pronto, function () {{ mostrarToast("Não consegui copiar. Copie à mão.", true); }});
+    }} else {{
+      var campo = document.createElement("textarea");
+      campo.value = texto;
+      document.body.appendChild(campo);
+      campo.select();
+      try {{ document.execCommand("copy"); pronto(); }} catch (erro) {{ mostrarToast("Não consegui copiar. Copie à mão.", true); }}
+      campo.remove();
+    }}
   }}
   function ajustarContagem(h2, delta) {{
     if (!h2) return;
@@ -1345,6 +1736,8 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
       if (dados.vendidos !== null && dados.vendidos !== undefined) htmlPrevia += 'Vendidos: ' + dados.vendidos + '<br>';
       htmlPrevia += '<small class="muted">Confira e corrija no formulário, se precisar.</small></div>';
       caixa.innerHTML = htmlPrevia;
+      var detalhes = document.querySelector("details.manual");
+      if (detalhes) detalhes.open = true;
     }} catch (erro) {{
       caixa.innerHTML = '<div class="erro">Não consegui buscar esse produto. Preencha os campos abaixo à mão.</div>';
     }}
@@ -1435,6 +1828,30 @@ class Painel(BaseHTTPRequestHandler):
 
     def do_GET(self):
         caminho, query = self._params_url()
+        if caminho.startswith("/r/"):
+            # Link curto do painel: conta 1 clique e manda para a Shopee.
+            # Só funciona neste PC (localhost) — por isso o bot continua
+            # postando o link direto da Shopee no grupo.
+            codigo = caminho[3:].strip("/").split("/")[0]
+            destino = registrar_clique(codigo) if codigo else None
+            if destino:
+                self.send_response(302)
+                self.send_header("Location", destino)
+                self.end_headers()
+                return
+            corpo = ("<!DOCTYPE html><html lang=\"pt-BR\"><head><meta charset=\"utf-8\">"
+                     "<title>Link não encontrado — AureonBot</title></head><body style=\"background:#05080a;color:#f2f5f3;"
+                     "font-family:system-ui,Arial,sans-serif;padding:40px;\">"
+                     "<h1>Link não encontrado</h1>"
+                     "<p>Esse link curto não existe mais ou o código está errado.</p>"
+                     "<p><a style=\"color:#2fe6a7;\" href=\"/\">Voltar ao painel</a></p>"
+                     "</body></html>").encode("utf-8")
+            self.send_response(404)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(corpo)))
+            self.end_headers()
+            self.wfile.write(corpo)
+            return
         if caminho.startswith("/api/status"):
             grupo = grupo_valido(query.get("grupo", ["casa"])[0])
             config = carregar_config(grupo)
@@ -1537,12 +1954,20 @@ class Painel(BaseHTTPRequestHandler):
             config["ofertas_por_rodada"] = inteiro(campo.get("ofertas_por_rodada"), 1)
             config["pausar_sem_venda"] = campo.get("pausar_sem_venda") == "1"
             config["pausar_sem_venda_dias"] = inteiro(campo.get("pausar_sem_venda_dias"), 7)
+            config["auto_aprovar"] = campo.get("auto_aprovar") == "1"
+            config["modelo_mensagem"] = (campo.get("modelo_mensagem", "") or "")[:2000]
             if config["ofertas_por_rodada"] < 1:
                 config["ofertas_por_rodada"] = 1
             if config["intervalo_minutos"] < 1:
                 config["intervalo_minutos"] = 1
             salvar_config(grupo, config)
             voltar_com("Configurações salvas!")
+            return
+
+        if self.path == "/salvar-convite":
+            config["link_convite"] = (campo.get("link_convite", "") or "").strip()[:500]
+            salvar_config(grupo, config)
+            voltar_com("Link de convite salvo!", "")
             return
 
         if self.path == "/adicionar":

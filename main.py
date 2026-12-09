@@ -125,6 +125,8 @@ def _arquivos_grupo(grupo):
             "aprovados": os.path.join(PASTA, "aprovados.json"),
             "pausados": os.path.join(PASTA, "pausados.json"),
             "cancelados": os.path.join(PASTA, "cancelados.json"),
+            "historico_precos": os.path.join(PASTA, "historico-precos.json"),
+            "cliques": os.path.join(PASTA, "cliques.json"),
         }
     return {
         "config": os.path.join(PASTA, f"config-{grupo}.json"),
@@ -134,6 +136,8 @@ def _arquivos_grupo(grupo):
         "aprovados": os.path.join(PASTA, f"aprovados-{grupo}.json"),
         "pausados": os.path.join(PASTA, f"pausados-{grupo}.json"),
         "cancelados": os.path.join(PASTA, f"cancelados-{grupo}.json"),
+        "historico_precos": os.path.join(PASTA, f"historico-precos-{grupo}.json"),
+        "cliques": os.path.join(PASTA, f"cliques-{grupo}.json"),
     }
 
 
@@ -141,7 +145,7 @@ def _aplicar_grupo(grupo):
     """Troca os arquivos globais para o grupo dado. Devolve o slug válido."""
     global GRUPO_ATUAL, ARQUIVO_CONFIG, ARQUIVO_FILA, ARQUIVO_POSTADOS
     global ARQUIVO_PENDENTES, ARQUIVO_APROVADOS, ARQUIVO_PAUSADOS
-    global ARQUIVO_CANCELADOS
+    global ARQUIVO_CANCELADOS, ARQUIVO_HISTORICO_PRECOS, ARQUIVO_CLIQUES
     global CONFIG, CATEGORIA, DESCONTO_MINIMO, VENDAS_MINIMAS, OFERTAS_POR_RODADA
     if grupo not in GRUPOS:
         print(f"Grupo desconhecido: {grupo}. Grupos: {', '.join(GRUPOS)}")
@@ -155,6 +159,8 @@ def _aplicar_grupo(grupo):
     ARQUIVO_APROVADOS = arqs["aprovados"]
     ARQUIVO_PAUSADOS = arqs["pausados"]
     ARQUIVO_CANCELADOS = arqs["cancelados"]
+    ARQUIVO_HISTORICO_PRECOS = arqs["historico_precos"]
+    ARQUIVO_CLIQUES = arqs["cliques"]
     CONFIG = carregar_config()
     CATEGORIA = CONFIG["categoria"]
     DESCONTO_MINIMO = CONFIG["desconto_minimo"]
@@ -172,6 +178,12 @@ ARQUIVO_PENDENTES = os.path.join(PASTA, "pendentes.json")
 ARQUIVO_APROVADOS = os.path.join(PASTA, "aprovados.json")
 ARQUIVO_PAUSADOS = os.path.join(PASTA, "pausados.json")
 ARQUIVO_CANCELADOS = os.path.join(PASTA, "cancelados.json")
+ARQUIVO_HISTORICO_PRECOS = os.path.join(PASTA, "historico-precos.json")
+ARQUIVO_CLIQUES = os.path.join(PASTA, "cliques.json")
+
+# Quantos dias uma oferta fica "em descanso" depois de postada:
+# o mesmo item não sai de novo no mesmo grupo antes disso.
+DIAS_SEM_REPETIR = 3
 
 # Valores padrão, usados se o config.json não existir ou estiver incompleto.
 # "grupo" é preenchido com a categoria do grupo na primeira leitura.
@@ -187,6 +199,16 @@ PADRAO = {
     "telegram_chat_id": "",
     "pausar_sem_venda": False,
     "pausar_sem_venda_dias": 7,
+    # Aprovação automática: quando ligado, a busca move os itens novos
+    # direto para "Em divulgação", sem precisar confirmar um por um.
+    # Desligado por padrão — o normal é aprovar na mão.
+    "auto_aprovar": False,
+    # Modelo da mensagem do Telegram, editável no painel. Vazio = o
+    # formato atual (título, nome, De R$X por R$Y, frete grátis, link).
+    # Placeholders: {titulo} {nome} {preco_antigo} {preco_novo} {link}
+    "modelo_mensagem": "",
+    # Link de convite do grupo no Telegram (página de Links do painel).
+    "link_convite": "",
 }
 
 
@@ -254,6 +276,11 @@ def carregar_config():
         config["pausar_sem_venda_dias"] = 1
     if config["pausar_sem_venda_dias"] > 90:
         config["pausar_sem_venda_dias"] = 90
+    config["auto_aprovar"] = bool(config.get("auto_aprovar", False))
+    modelo = config.get("modelo_mensagem", "")
+    config["modelo_mensagem"] = str(modelo or "")[:2000]
+    convite = config.get("link_convite", "")
+    config["link_convite"] = str(convite or "").strip()[:500]
     return config
 
 
@@ -532,6 +559,162 @@ def adicionar_pendentes(novas_ofertas):
         adicionados += 1
     salvar_lista(ARQUIVO_PENDENTES, pendentes)
     return adicionados, ignorados, removidos
+
+
+# ---------------------------------------------------------------------------
+# Histórico de preços — guarda o preço visto em cada busca
+# ---------------------------------------------------------------------------
+# Arquivo historico-precos-<grupo>.json: {itemid: {"nome": ..., 
+# "menor_preco": ..., "ultimo_preco": ..., "visto_em": ...,
+# "precos": [[quando, preco], ...]}} — no máximo 20 registros por
+# item, para o arquivo não crescer sem fim. Só INFORMA: o selo
+# "menor preço já visto" aparece no painel, mas nada é bloqueado
+# por causa do preço — quem decide aprovar é o Joaquim.
+
+def _chave_historico(oferta):
+    """Chave de um produto no histórico: itemid quando tem, senão
+    nome+link (para item manual, que não tem itemid)."""
+    itemid = str(oferta.get("itemid") or "").strip()
+    if itemid:
+        return itemid
+    return chave_oferta(oferta)
+
+
+def carregar_historico_precos():
+    """Lê o histórico de preços do grupo. Sem arquivo, vazio."""
+    try:
+        with open(ARQUIVO_HISTORICO_PRECOS, encoding="utf-8") as arquivo:
+            dados = json.load(arquivo)
+        if isinstance(dados, dict):
+            return dados
+    except (FileNotFoundError, json.JSONDecodeError):
+        pass
+    return {}
+
+
+def registrar_historico_precos(ofertas):
+    """Anota o preço atual de cada oferta no histórico do grupo.
+
+    Devolve quantos produtos tiveram o preço anotado. Não apaga
+    nada: só acrescenta o preço de hoje e atualiza o menor preço
+    já visto de cada produto.
+    """
+    historico = carregar_historico_precos()
+    agora = time.time()
+    anotados = 0
+    for oferta in ofertas or []:
+        if not isinstance(oferta, dict) or not oferta.get("nome"):
+            continue
+        try:
+            preco = float(oferta.get("preco_novo") or 0)
+        except (TypeError, ValueError):
+            continue
+        if preco <= 0:
+            continue
+        chave = _chave_historico(oferta)
+        registro = historico.get(chave) or {"nome": oferta.get("nome", "")}
+        precos = registro.get("precos") or []
+        precos.append([agora, preco])
+        registro["precos"] = precos[-20:]
+        menor = registro.get("menor_preco")
+        try:
+            menor = float(menor) if menor is not None else None
+        except (TypeError, ValueError):
+            menor = None
+        registro["menor_preco"] = preco if menor is None else min(menor, preco)
+        registro["ultimo_preco"] = preco
+        registro["visto_em"] = agora
+        registro["nome"] = oferta.get("nome", registro.get("nome", ""))
+        historico[chave] = registro
+        anotados += 1
+    salvar_lista(ARQUIVO_HISTORICO_PRECOS, historico)
+    return anotados
+
+
+def menor_preco_visto(oferta):
+    """Menor preço já visto desse produto, ou None se nunca foi visto.
+
+    Serve para o selo "menor preço já visto" no painel: o preço
+    atual é o menor de todos quando é igual ao menor registrado.
+    """
+    historico = carregar_historico_precos()
+    registro = historico.get(_chave_historico(oferta)) or {}
+    try:
+        menor = float(registro.get("menor_preco")) if registro.get("menor_preco") is not None else None
+    except (TypeError, ValueError):
+        menor = None
+    return menor
+
+
+def eh_menor_preco(oferta):
+    """True quando o preço atual é o menor preço já visto do produto."""
+    menor = menor_preco_visto(oferta)
+    if menor is None:
+        return False
+    try:
+        preco = float(oferta.get("preco_novo") or 0)
+    except (TypeError, ValueError):
+        return False
+    return preco > 0 and preco <= menor
+
+
+def adicionar_aprovados(novas_ofertas):
+    """Modo automático: coloca ofertas novas direto em "Em divulgação",
+    sem passar por "Para aprovar". Respeita as mesmas regras de
+    adicionar_pendentes: não duplica, não traz cancelado de volta,
+    e do mesmo produto fica só o mais barato. Devolve
+    (adicionados, ignorados)."""
+    aprovados = carregar_lista(ARQUIVO_APROVADOS)
+    aprovados, _saidos = dedup_mais_barato(aprovados)
+    pendentes = carregar_lista(ARQUIVO_PENDENTES)
+    postados = set(carregar_lista(ARQUIVO_POSTADOS))
+    cancelados = carregar_cancelados()
+    chaves = {chave_oferta(item) for item in aprovados}
+    chaves |= {chave_oferta(item) for item in pendentes}
+    chaves |= postados
+    adicionados = 0
+    ignorados = 0
+    novas_ofertas, _ = dedup_mais_barato(list(novas_ofertas or []))
+    for oferta in novas_ofertas:
+        if not isinstance(oferta, dict) or not oferta.get("nome"):
+            ignorados += 1
+            continue
+        if foi_cancelado(oferta, cancelados):
+            ignorados += 1
+            continue
+        chave = chave_oferta(oferta)
+        if chave in chaves:
+            ignorados += 1
+            continue
+        tokens = tokens_produto(oferta.get("nome"))
+        trocou = False
+        for i, existente in enumerate(aprovados):
+            if mesmo_produto(tokens, tokens_produto(existente.get("nome"))):
+                if float(oferta.get("preco_novo") or 0) < float(existente.get("preco_novo") or 0):
+                    chaves.discard(chave_oferta(existente))
+                    aprovados[i] = dict(oferta)
+                    aprovados[i].setdefault("vezes_postado", 0)
+                    aprovados[i]["aprovado_em"] = time.time()
+                    chaves.add(chave)
+                    adicionados += 1
+                else:
+                    ignorados += 1
+                trocou = True
+                break
+        if trocou:
+            continue
+        if any(mesmo_produto(tokens, tokens_produto(a.get("nome")))
+               for a in aprovados):
+            ignorados += 1
+            continue
+        item = dict(oferta)
+        item.setdefault("vezes_postado", 0)
+        item["aprovado_em"] = time.time()
+        aprovados.append(item)
+        chaves.add(chave)
+        adicionados += 1
+    salvar_lista(ARQUIVO_APROVADOS, aprovados)
+    return adicionados, ignorados
 
 
 # Configuração lida do painel (config.json). É lida quando o bot começa.
@@ -912,9 +1095,28 @@ def buscar_e_encher_pendentes():
     de pendentes, sem publicar nada. Devolve um dicionário com
     quantas vieram da API, quantas passaram no filtro, quantas
     entraram em pendentes e quantas foram ignoradas (duplicadas).
+    Em cada busca, anota o preço visto no histórico do grupo.
+    Se "auto_aprovar" estiver ligado na config, os itens novos
+    vão direto para "Em divulgação", sem precisar confirmar.
     """
     ofertas_api = buscar_ofertas_shopee()
     filtradas = filtrar_ofertas(ofertas_api)
+    registrar_historico_precos(filtradas)
+    if CONFIG.get("auto_aprovar"):
+        adicionados, ignorados = adicionar_aprovados(filtradas)
+        # A limpeza de pendentes (fora do grupo) continua valendo.
+        _ad, _ig, removidos = adicionar_pendentes([])
+        # Se a pausa automática estiver ligada, ela roda aqui também.
+        aplicar_pausa_sem_venda()
+        return {
+            "da_api": len(ofertas_api),
+            "filtradas": len(filtradas),
+            "adicionados": 0,
+            "auto_aprovados": adicionados,
+            "ignorados": ignorados,
+            "removidos": removidos,
+            "paginas": BLOCO_BUSCA,
+        }
     adicionados, ignorados, removidos = adicionar_pendentes(filtradas)
     # Se a pausa automática estiver ligada, ela roda aqui também.
     aplicar_pausa_sem_venda()
@@ -922,6 +1124,7 @@ def buscar_e_encher_pendentes():
         "da_api": len(ofertas_api),
         "filtradas": len(filtradas),
         "adicionados": adicionados,
+        "auto_aprovados": 0,
         "ignorados": ignorados,
         "removidos": removidos,
         "paginas": BLOCO_BUSCA,
@@ -1124,6 +1327,38 @@ def titulo_oferta(oferta):
     return opcoes[indice]
 
 
+def aplicar_modelo_mensagem(modelo, oferta):
+    """Aplica o modelo editável do painel na mensagem da oferta.
+
+    Placeholders: {titulo} {nome} {preco_antigo} {preco_novo} {link}
+    (e também {desconto} e {vendidos}, se o modelo usar).
+    Preços saem no formato curto (R$215, R$10,90), igual ao formato
+    atual. Placeholder que não existe no modelo não aparece; texto
+    fora dos placeholders vai como está.
+    """
+    try:
+        desconto = int(oferta.get("desconto") or desconto_percentual(oferta))
+    except (KeyError, TypeError, ValueError):
+        desconto = 0
+    try:
+        vendidos = int(oferta.get("vendidos") or 0)
+    except (TypeError, ValueError):
+        vendidos = 0
+    valores = {
+        "{titulo}": titulo_oferta(oferta),
+        "{nome}": str(oferta.get("nome", "")),
+        "{preco_antigo}": _preco_curto(oferta.get("preco_antigo")),
+        "{preco_novo}": _preco_curto(oferta.get("preco_novo")),
+        "{link}": str(oferta.get("link_afiliado", "")),
+        "{desconto}": str(desconto),
+        "{vendidos}": str(vendidos),
+    }
+    texto = str(modelo)
+    for chave, valor in valores.items():
+        texto = texto.replace(chave, valor)
+    return texto
+
+
 def montar_mensagem(oferta):
     """Monta o texto que vai para o grupo, no formato simples dos
     grupos de ofertas: título chamativo em maiúsculas, nome do
@@ -1131,7 +1366,12 @@ def montar_mensagem(oferta):
     Sem desconto %, sem vendidos e sem avaliação — só o que faz
     a pessoa clicar. A foto vai junto, como legenda (ver
     enviar_oferta); este texto é a legenda da foto.
+    Se o grupo tiver um modelo de mensagem salvo no painel
+    (modelo_mensagem), usa o modelo em vez deste formato.
     """
+    modelo = (CONFIG.get("modelo_mensagem") or "").strip()
+    if modelo:
+        return aplicar_modelo_mensagem(modelo, oferta)
     titulo = titulo_oferta(oferta)
     texto = (
         f"{titulo}\n\n"
@@ -1411,6 +1651,49 @@ def aplicar_pausa_sem_venda():
 # Programa principal
 # ---------------------------------------------------------------------------
 
+def _ultima_postagem(item):
+    """Quando o item foi postado pela última vez (epoch) ou 0."""
+    try:
+        return float(item.get("ultima_postagem") or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def pode_postar(item, dias=DIAS_SEM_REPETIR):
+    """True quando o item pode sair de novo: nunca foi postado, ou
+    a última postagem foi há mais de `dias` dias. É a regra de não
+    repetir a mesma oferta no mesmo grupo em 3 dias."""
+    ultimo = _ultima_postagem(item)
+    if not ultimo:
+        return True
+    return (time.time() - ultimo) >= dias * 86400
+
+
+def dias_para_postar_de_novo(item, dias=DIAS_SEM_REPETIR):
+    """Quantos dias faltam para o item poder sair de novo (0 = já pode)."""
+    ultimo = _ultima_postagem(item)
+    if not ultimo:
+        return 0
+    falta = dias - (time.time() - ultimo) / 86400
+    if falta <= 0:
+        return 0
+    return int(falta) + (1 if falta % 1 else 0)
+
+
+def ordem_fila(aprovados, indice):
+    """Aprovados na ordem do rodízio, começando no ponteiro.
+
+    Devolve lista de (posição_na_lista, item), girando a lista
+    para o ponteiro ficar em primeiro. Serve para a Fila do painel
+    mostrar o que sai agora e o que vem depois.
+    """
+    if not aprovados:
+        return []
+    indice = int(indice or 0) % len(aprovados)
+    return [( (indice + i) % len(aprovados), aprovados[(indice + i) % len(aprovados)])
+            for i in range(len(aprovados))]
+
+
 def publicar_rodizio(enviar=None):
     """
     Publica itens aprovados em rodízio, sem apagar nenhum deles.
@@ -1423,6 +1706,9 @@ def publicar_rodizio(enviar=None):
     (só para não duplicar na hora de encher os pendentes).
     Publica com foto + legenda (enviar_oferta). Se "enviar" for
     passado (modo de teste), ele recebe só o texto, como antes.
+    Regra dos 3 dias: item postado há menos de 3 dias é pulado
+    nesta rodada (o ponteiro anda mesmo assim) e só volta quando
+    o prazo passar. Se nenhum item puder sair, não publica nada.
     Devolve a lista de itens publicados nesta rodada.
     """
     migrar_fila_para_aprovados()
@@ -1436,8 +1722,10 @@ def publicar_rodizio(enviar=None):
     limite = int(config.get("ofertas_por_rodada", 1) or 1)
     postados = set(carregar_lista(ARQUIVO_POSTADOS))
     publicados = []
-    for _ in range(limite):
-        if not aprovados:
+    pulados = 0
+    # Percorre a fila em ordem de rodízio, no máximo uma volta completa.
+    for _ in range(len(aprovados)):
+        if len(publicados) >= limite:
             break
         oferta = aprovados[indice % len(aprovados)]
         # Garante desconto calculado, mesmo se o item foi aprovado
@@ -1447,18 +1735,26 @@ def publicar_rodizio(enviar=None):
         except (KeyError, TypeError, ValueError):
             indice = (indice + 1) % len(aprovados)
             continue
+        if not pode_postar(oferta):
+            # Postado há menos de 3 dias: pula e anda o ponteiro.
+            pulados += 1
+            indice = (indice + 1) % len(aprovados)
+            continue
         if enviar is not None:
             publicou = enviar(montar_mensagem(oferta))
         else:
             publicou = enviar_oferta(oferta)
         if publicou:
             oferta["vezes_postado"] = int(oferta.get("vezes_postado") or 0) + 1
+            oferta["ultima_postagem"] = time.time()
             postados.add(chave_oferta(oferta))
             publicados.append(dict(oferta))
         indice = (indice + 1) % len(aprovados)
     salvar_lista(ARQUIVO_APROVADOS, aprovados)
     salvar_lista(ARQUIVO_POSTADOS, sorted(postados))
     salvar_indice_rodizio(indice)
+    if not publicados and pulados:
+        print(f"Nenhum item para publicar agora: {pulados} em descanso (postados há menos de {DIAS_SEM_REPETIR} dias).")
     return publicados
 
 
@@ -1513,7 +1809,7 @@ def main():
         # mesmo que o bot esteja parado ou rodando no painel.
         print("Buscando ofertas na Shopee para aprovar (sem publicar)...")
         resultado = buscar_e_encher_pendentes()
-        print(
+        resumo_busca = (
             f"A API devolveu {resultado['da_api']} ofertas "
             f"(páginas {resultado['paginas']}), "
             f"{resultado['filtradas']} passaram no filtro, "
@@ -1521,6 +1817,9 @@ def main():
             f"{resultado['ignorados']} ignoradas (duplicadas), "
             f"{resultado['removidos']} fora do grupo removidas."
         )
+        if resultado.get("auto_aprovados"):
+            resumo_busca += f" {resultado['auto_aprovados']} direto em divulgação (modo automático)."
+        print(resumo_busca)
         return
 
     # Modo normal: só publica do catálogo aprovado, em rodízio.
