@@ -1048,7 +1048,7 @@ def buscar_estatisticas(dias=30, atualizar=False):
 
 CSS = """
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Arial, sans-serif; background: #05080a; color: #f2f5f3; }
+body { margin: 0; font-family: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; background: radial-gradient(1100px 480px at 75% -10%, rgba(47,230,167,0.08), transparent 60%), #05080a; color: #f2f5f3; }
 a { color: #2fe6a7; text-decoration: none; }
 .sidebar { position: fixed; left: 0; top: 0; bottom: 0; width: 240px; background: #0a0f0c; border-right: 1px solid #1c2420; padding: 20px 14px; overflow-y: auto; }
 .logo { font-size: 20px; font-weight: 800; margin: 4px 8px 20px; }
@@ -1058,42 +1058,50 @@ a { color: #2fe6a7; text-decoration: none; }
 .menu .secao { font-size: 11px; letter-spacing: 2px; color: #6b7a70; margin: 18px 8px 8px; }
 .main { margin-left: 240px; padding: 20px 28px 40px; min-height: 100vh; }
 .topo { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
-.topo h1 { margin: 0; font-size: 26px; }
+.topo h1 { margin: 0; font-size: 27px; font-weight: 800; letter-spacing: -0.02em; }
 .topo h1 span { color: #2fe6a7; }
-.pill { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 13px; font-weight: 700; }
-.pill.on { background: #0e2b1f; color: #2fe6a7; border: 1px solid #1d5c40; }
+.pill { display: inline-block; padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 700; letter-spacing: .04em; }
+.pill.on { background: linear-gradient(180deg, #123f2c, #0e2b1f); color: #2fe6a7; border: 1px solid #1d5c40; box-shadow: 0 0 16px rgba(47,230,167,0.20); }
 .pill.off { background: #2a1414; color: #f08a8a; border: 1px solid #5c1d1d; }
 .grade { display: grid; gap: 14px; }
 .g2 { grid-template-columns: repeat(2, 1fr); }
 .g4 { grid-template-columns: repeat(4, 1fr); }
 .gprod { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
-.cartao { background: #101613; border: 1px solid #1c2420; border-radius: 18px; padding: 18px; }
-.cartao h2 { margin: 0 0 6px; font-size: 17px; }
+.cartao { background: linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.015)); border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; padding: 18px; box-shadow: 0 10px 28px rgba(0,0,0,0.35); backdrop-filter: blur(6px); }
+.cartao h2 { margin: 0 0 6px; font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
 .cartao h3 { margin: 0 0 4px; font-size: 15px; }
-.num { font-size: 30px; font-weight: 800; }
-.muted { color: #8fa398; font-size: 14px; }
+.num { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.muted { color: #93a89b; font-size: 14px; }
 label { display: block; font-weight: 700; margin: 12px 0 6px; font-size: 14px; }
-input, select { width: 100%; padding: 11px 12px; border: 1px solid #2a352e; border-radius: 12px; font-size: 15px; background: #0a0f0c; color: #f2f5f3; }
-input:focus { outline: none; border-color: #2fe6a7; }
-.btn { border: none; border-radius: 999px; padding: 11px 18px; font-size: 15px; font-weight: 700; cursor: pointer; background: #2fe6a7; color: #052018; }
-.btn.sec { background: transparent; color: #c9d4cd; border: 1px solid #2a352e; }
-.btn.perigo { background: transparent; color: #f08a8a; border: 1px solid #5c1d1d; }
+input, select { width: 100%; padding: 11px 12px; border: 1px solid #2a352e; border-radius: 12px; font-size: 15px; background: rgba(10,15,12,0.7); color: #f2f5f3; }
+input:focus { outline: none; border-color: #2fe6a7; box-shadow: 0 0 0 3px rgba(47,230,167,0.15); }
+.btn { border: none; border-radius: 999px; padding: 11px 18px; font-size: 15px; font-weight: 700; cursor: pointer; background: linear-gradient(180deg, #3ff0b1, #2fe6a7); color: #052018; box-shadow: 0 0 0 1px rgba(47,230,167,0.35), 0 6px 18px rgba(47,230,167,0.18); transition: box-shadow .25s ease, transform .25s ease; }
+.btn:hover { box-shadow: 0 0 0 1px rgba(47,230,167,0.7), 0 8px 26px rgba(47,230,167,0.35); transform: translateY(-1px); }
+.btn:disabled { opacity: .55; box-shadow: none; transform: none; }
+.btn.sec { background: rgba(255,255,255,0.04); color: #c9d4cd; border: 1px solid #2a352e; box-shadow: none; }
+.btn.sec:hover { border-color: rgba(47,230,167,0.55); box-shadow: 0 0 14px rgba(47,230,167,0.18); color: #2fe6a7; }
+.btn.perigo { background: transparent; color: #f08a8a; border: 1px solid #5c1d1d; box-shadow: none; }
+.btn.perigo:hover { border-color: #f08a8a; box-shadow: 0 0 14px rgba(240,138,138,0.18); }
 .btn.peq { padding: 6px 10px; font-size: 12px; }
 .btn.bloco { width: 100%; margin-top: 12px; }
 .aviso { background: #0e2b1f; color: #2fe6a7; border-radius: 14px; padding: 12px 14px; margin-bottom: 16px; font-weight: 700; }
 .erro { background: #2a1414; color: #f08a8a; border-radius: 14px; padding: 12px 14px; margin-bottom: 16px; font-weight: 700; }
-.prod { background: #101613; border: 1px solid #1c2420; border-radius: 18px; padding: 10px; overflow: hidden; }
-.prod img { width: 100%; height: 96px; object-fit: cover; border-radius: 12px; background: #0a0f0c; }
-.prod .nome { font-size: 13px; font-weight: 700; margin: 8px 0 4px; min-height: 34px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.prod .preco { font-size: 14px; white-space: nowrap; }
-.prod .preco b { color: #2fe6a7; }
-.prod .preco s { color: #8fa398; }
-.prod .info { font-size: 12px; color: #8fa398; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0 8px; }
+s { color: #4d9c7c; }
+.prod { background: linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.015)); border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; padding: 12px; overflow: hidden; box-shadow: 0 8px 22px rgba(0,0,0,0.3); transition: transform .3s ease, border-color .3s ease, box-shadow .3s ease; }
+.prod:hover { transform: translateY(-3px); border-color: rgba(47,230,167,0.45); box-shadow: 0 16px 32px rgba(0,0,0,0.45), 0 0 18px rgba(47,230,167,0.12); }
+.prod img { width: 100%; height: 112px; object-fit: cover; border-radius: 16px; background: #0a0f0c; box-shadow: 0 6px 16px rgba(0,0,0,0.35); transition: transform .4s ease; }
+.prod:hover img { transform: scale(1.05); }
+.prod .nome { font-size: 13.5px; font-weight: 700; line-height: 1.35; margin: 10px 0 4px; min-height: 36px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.prod .preco { font-size: 14.5px; white-space: nowrap; }
+.prod .preco b { color: #2fe6a7; font-size: 15.5px; }
+.prod .preco s { color: #3f9d7d; }
+.prod .info { font-size: 12px; color: #93a89b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0 8px; }
 .prod form { display: inline; }
 .botoes { display: flex; gap: 6px; flex-wrap: wrap; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
-th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #1c2420; }
-th { color: #8fa398; font-size: 12px; letter-spacing: 1px; }
+th, td { text-align: left; padding: 11px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); }
+th { color: #93a89b; font-size: 11.5px; letter-spacing: 1.5px; text-transform: uppercase; font-weight: 700; }
+tbody tr:hover td { background: rgba(47,230,167,0.04); }
 .linha { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
 .toast { position: fixed; top: 16px; right: 16px; z-index: 9999; background: #0e2b1f; color: #2fe6a7; border: 1px solid #1d5c40; border-radius: 14px; padding: 12px 16px; font-weight: 700; max-width: 90vw; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
 .toast.erro { background: #2a1414; color: #f08a8a; border-color: #5c1d1d; }
@@ -1101,12 +1109,12 @@ th { color: #8fa398; font-size: 12px; letter-spacing: 1px; }
 .check input { width: auto; }
 .selo { display: inline-block; background: #0e2b1f; color: #2fe6a7; border: 1px solid #1d5c40; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 700; margin-top: 4px; }
 .campos { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
-.campos label { font-size: 12px; color: #8fa398; font-weight: 700; margin: 10px 0 4px; }
+.campos label { font-size: 12px; color: #93a89b; font-weight: 700; margin: 10px 0 4px; }
 .campos input, .campos select { padding: 9px 10px; font-size: 14px; }
-textarea { width: 100%; padding: 10px 12px; border: 1px solid #2a352e; border-radius: 12px; font-size: 13px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; background: #0a0f0c; color: #f2f5f3; resize: vertical; }
-textarea:focus { outline: none; border-color: #2fe6a7; }
-details.manual { margin-top: 10px; border-top: 1px solid #1c2420; padding-top: 10px; }
-details.manual summary { cursor: pointer; color: #8fa398; font-size: 13px; font-weight: 700; }
+textarea { width: 100%; padding: 10px 12px; border: 1px solid #2a352e; border-radius: 12px; font-size: 13px; font-family: ui-monospace, "Cascadia Code", Consolas, monospace; background: rgba(10,15,12,0.7); color: #f2f5f3; resize: vertical; }
+textarea:focus { outline: none; border-color: #2fe6a7; box-shadow: 0 0 0 3px rgba(47,230,167,0.15); }
+details.manual { margin-top: 10px; border-top: 1px solid rgba(255,255,255,0.08); padding-top: 10px; }
+details.manual summary { cursor: pointer; color: #93a89b; font-size: 13px; font-weight: 700; }
 details.manual summary:hover { color: #2fe6a7; }
 .linha-compacta { display: flex; gap: 8px; align-items: center; }
 .linha-compacta input { flex: 1; }
@@ -1115,19 +1123,50 @@ details.manual summary:hover { color: #2fe6a7; }
 .cabecalho-secao h2 { margin: 0; }
 .secao-fila { margin-top: 14px; }
 .tag { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 700; }
-.tag.agora { background: #0e2b1f; color: #2fe6a7; border: 1px solid #1d5c40; }
-.tag.espera { background: #0a0f0c; color: #8fa398; border: 1px solid #2a352e; }
+.tag.agora { background: #0e2b1f; color: #2fe6a7; border: 1px solid #1d5c40; animation: brilho 2.4s ease-in-out infinite; }
+.tag.espera { background: rgba(10,15,12,0.7); color: #93a89b; border: 1px solid #2a352e; }
 .tag.descanso { background: #2a1414; color: #f08a8a; border: 1px solid #5c1d1d; }
-.grupo-pills { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
-.grupo-pills a { padding: 7px 12px; border-radius: 999px; border: 1px solid #2a352e; color: #c9d4cd; font-size: 13px; font-weight: 700; }
-.grupo-pills a.ativo { background: #0e2b1f; color: #2fe6a7; border-color: #1d5c40; }
+@keyframes brilho { 0%, 100% { box-shadow: 0 0 0 0 rgba(47,230,167,0.45); } 50% { box-shadow: 0 0 0 7px rgba(47,230,167,0); } }
+.grupo-pills { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+.grupo-pills a { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 13px 10px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.09); background: linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.015)); color: #c9d4cd; font-size: 14px; font-weight: 700; text-align: center; transition: border-color .25s ease, color .25s ease, box-shadow .25s ease, transform .25s ease; }
+.grupo-pills a:hover { border-color: rgba(47,230,167,0.55); color: #2fe6a7; box-shadow: 0 0 16px rgba(47,230,167,0.20); transform: translateY(-1px); }
+.grupo-pills a.ativo { background: #0e2b1f; color: #2fe6a7; border-color: #1d5c40; box-shadow: 0 0 16px rgba(47,230,167,0.18); }
 .link-curto { font-family: ui-monospace, "Cascadia Code", Consolas, monospace; font-size: 13px; word-break: break-all; }
+.titulo-secao { display: flex; align-items: center; gap: 12px; font-size: 21px; font-weight: 800; letter-spacing: -0.015em; margin: 24px 0 12px; }
+.titulo-secao::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg, rgba(47,230,167,0.35), transparent); }
+.rotulo { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: #6b7a70; font-weight: 700; }
+.envio { display: flex; align-items: center; gap: 12px; padding: 12px 6px; border-bottom: 1px solid rgba(255,255,255,0.06); border-radius: 10px; transition: background .2s ease; }
+.envio:last-child { border-bottom: none; }
+.envio:hover { background: rgba(47,230,167,0.05); }
+.envio .nome { flex: 1; font-weight: 650; font-size: 14.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.envio .grupo { color: #93a89b; font-size: 13px; white-space: nowrap; }
+.envio .vezes { color: #2fe6a7; font-weight: 800; font-size: 14px; white-space: nowrap; }
+.sai-agora { border-left: 3px solid #2fe6a7; }
+.sai-agora h3 { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; line-height: 1.3; }
+.sai-agora p { font-size: 15px; }
+.sai-agora b { color: #2fe6a7; font-size: 16px; }
+table.tabela-fila td:nth-child(2) { font-weight: 650; }
+.cliques-bento { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 12px 0 6px; }
+.clique-chip { background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; padding: 14px; text-align: center; transition: border-color .25s ease, box-shadow .25s ease; }
+.clique-chip:hover { border-color: rgba(47,230,167,0.4); box-shadow: 0 0 14px rgba(47,230,167,0.12); }
+.clique-chip .num { font-size: 26px; color: #2fe6a7; }
+.clique-chip .rotulo-chip { font-size: 12px; color: #93a89b; font-weight: 700; margin-top: 2px; }
+.rank-lista { margin-top: 8px; }
+.rank-item { display: flex; align-items: center; gap: 12px; padding: 11px 6px; border-bottom: 1px solid rgba(255,255,255,0.06); border-radius: 10px; transition: background .2s ease; }
+.rank-item:last-child { border-bottom: none; }
+.rank-item:hover { background: rgba(47,230,167,0.05); }
+.rank-num { width: 28px; height: 28px; flex: 0 0 28px; border-radius: 50%; background: rgba(47,230,167,0.14); color: #2fe6a7; font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: center; border: 1px solid rgba(47,230,167,0.35); }
+.rank-item .nome { flex: 1; font-weight: 650; font-size: 14px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rank-item .grupo { color: #93a89b; font-size: 13px; white-space: nowrap; }
+.rank-item .vezes { color: #2fe6a7; font-weight: 800; white-space: nowrap; }
 @media (max-width: 900px) {
   .sidebar { position: static; width: auto; border-right: none; border-bottom: 1px solid #1c2420; padding: 12px; }
   .menu a { display: inline-block; margin: 2px; }
   .main { margin-left: 0; padding: 16px; }
   .g4 { grid-template-columns: repeat(2, 1fr); }
   .gprod { grid-template-columns: repeat(2, 1fr); }
+  .grupo-pills { grid-template-columns: repeat(2, 1fr); }
+  .cliques-bento { grid-template-columns: repeat(2, 1fr); }
 }
 """
 
@@ -1297,10 +1336,10 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         recentes.sort(key=lambda x: -x[0])
         if recentes:
             linhas = "".join(
-                f'<tr><td>{escapar(item.get("nome", ""))}</td>'
-                f'<td>{GRUPOS[g]["nome"]}</td><td>{vezes}x</td></tr>'
+                f'<div class="envio"><span class="nome">{escapar(item.get("nome", ""))}</span>'
+                f'<span class="grupo">{GRUPOS[g]["nome"]}</span><span class="vezes">{vezes}x</span></div>'
                 for vezes, g, item in recentes[:6])
-            ultimos = f'<div class="cartao"><h2>Últimos envios</h2><table><tr><th>Produto</th><th>Grupo</th><th>Postado</th></tr>{linhas}</table></div>'
+            ultimos = f'<div class="cartao"><h2>Últimos envios</h2><div class="envios">{linhas}</div></div>'
         else:
             ultimos = '<div class="cartao"><h2>Últimos envios</h2><p class="muted">Nada enviado ainda.</p></div>'
         conteudo = f"""
@@ -1310,7 +1349,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
           <div class="cartao"><div class="num">{total_post}</div><div class="muted">já postados</div></div>
           <div class="cartao"><div class="num">{rodando_n}/4</div><div class="muted">bots rodando</div></div>
         </div>
-        <h2 style="margin: 24px 0 12px;">Meus grupos</h2>
+        <h2 class="titulo-secao">Meus grupos</h2>
         <div class="grade g4">{cartoes_grupos}</div>
         <div style="margin-top: 16px;">{ultimos}</div>"""
 
@@ -1339,7 +1378,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             proximo_html = ""
         conteudo = f"""
         <div class="cartao">
-          <div class="linha"><div><h2>Status</h2>{status}</div>{botao}</div>
+          <div class="linha"><div><div class="rotulo">Status</div><div style="margin-top:6px;">{status}</div></div>{botao}</div>
           <p class="muted" id="resumo-grupo" data-grupo="{grupo}">{len(pend)} para aprovar · {len(aprov)} em divulgação · {len(post)} já postados · {config.get("intervalo_minutos", 5)} min entre mensagens</p>
           {proximo_html}
           <form method="post" action="/buscar"><input type="hidden" name="grupo" value="{grupo}"><button class="btn bloco" type="submit">🔍 Buscar novas ofertas</button></form>
@@ -1400,9 +1439,9 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             </div>
           </form>
         </div>
-        <h2 id="titulo-aprovar" style="margin: 24px 0 12px;">Para aprovar ({len(pend)})</h2>
+        <h2 class="titulo-secao" id="titulo-aprovar">Para aprovar ({len(pend)})</h2>
         {_grade_produtos(pend, grupo, "aprovar", "Nenhum item para aprovar. Clique em Buscar novas ofertas ou cole um link.")}
-        <h2 id="titulo-divulgacao" style="margin: 24px 0 12px;">Em divulgação ({len(aprov)})</h2>
+        <h2 class="titulo-secao" id="titulo-divulgacao">Em divulgação ({len(aprov)})</h2>
         {_grade_produtos(aprov, grupo, "divulgacao", "Nenhum item em divulgação. Confirme itens em Para aprovar.")}
         <div style="margin-top: 14px;">{pausados_html}</div>"""
 
@@ -1437,7 +1476,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             codigo_p = registrar_link_clique(grupo, proximo)
             url_p = f"http://localhost:8000/r/{codigo_p}"
             sai_agora = f"""
-            <div class="cartao"><div class="cabecalho-secao"><h2>Sai agora</h2><span class="tag agora">próximo envio</span></div>
+            <div class="cartao sai-agora"><div class="cabecalho-secao"><h2>Sai agora</h2><span class="tag agora">próximo envio</span></div>
               <h3 style="margin-top:10px;">{escapar(proximo.get("nome", ""))}</h3>
               <p>{_preco_txt(proximo)} · postado {int(proximo.get("vezes_postado") or 0)}x · {cliques_da_oferta(grupo, proximo)} cliques</p>
               <p><span class="link-curto">{url_p}</span> <button class="btn sec peq" type="button" onclick="copiarLink('{url_p}', this)">Copiar link curto</button></p>
@@ -1453,7 +1492,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             vem_depois = f"""
             <div class="cartao secao-fila"><h2>Vem depois</h2>
               <p class="muted">Na ordem do rodízio. Item em descanso é pulado na rodada e volta quando o prazo de 3 dias passar.</p>
-              <table><tr><th>#</th><th>Produto</th><th>Preço</th><th>Postado</th><th>Cliques</th><th>Status</th><th>Link curto</th></tr>{linhas_depois}</table>
+              <table class="tabela-fila"><tr><th>#</th><th>Produto</th><th>Preço</th><th>Postado</th><th>Cliques</th><th>Status</th><th>Link curto</th></tr>{linhas_depois}</table>
             </div>"""
         else:
             vem_depois = ""
@@ -1514,7 +1553,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         for g in GRUPOS:
             pend, aprov, _post, _paus = listas_grupo(g)
             itens = pend if tela == "aprovar" else aprov
-            secoes += f'<h2 style="margin: 24px 0 12px;">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]} ({len(itens)})</h2>'
+            secoes += f'<h2 class="titulo-secao">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]} ({len(itens)})</h2>'
             secoes += _grade_produtos(itens, g, aba, "Nenhum item aqui.",
                                       voltar="/?tela=aprovar" if tela == "aprovar" else "/?tela=divulgacao")
         conteudo = secoes
@@ -1537,16 +1576,20 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         else:
             linhas = "".join('<tr><td>—</td><td>—</td><td>—</td><td>—</td></tr>' for _ in range(5))
         aviso_est = f'<div class="erro">{escapar(erro_est)}</div>' if erro_est else ""
-        cliques_grupos = "".join(
-            f'<tr><td>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</td><td>{total_cliques_grupo(g)}</td></tr>'
+        cliques_chips = "".join(
+            f'<div class="clique-chip"><div class="num">{total_cliques_grupo(g)}</div>'
+            f'<div class="rotulo-chip">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</div></div>'
             for g in GRUPOS)
         top_c = top_cliques(limite=5)
         if top_c:
             linhas_c = "".join(
-                f'<tr><td>{escapar(c.get("nome", ""))}</td><td>{GRUPOS[c["grupo"]]["nome"]}</td><td>{c.get("cliques", 0)}</td></tr>'
-                for c in top_c)
+                f'<div class="rank-item"><span class="rank-num">{i + 1}</span>'
+                f'<span class="nome">{escapar(c.get("nome", ""))}</span>'
+                f'<span class="grupo">{GRUPOS[c["grupo"]]["nome"]}</span>'
+                f'<span class="vezes">{c.get("cliques", 0)} cliques</span></div>'
+                for i, c in enumerate(top_c))
         else:
-            linhas_c = '<tr><td colspan="3" class="muted">Nenhum clique contado ainda.</td></tr>'
+            linhas_c = '<p class="muted">Nenhum clique contado ainda.</p>'
         conteudo = f"""
         {aviso_est}
         <div class="linha" style="margin-bottom: 14px;"><div class="linha">{periodos}</div>
@@ -1565,19 +1608,31 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         <table><tr><th>Produto</th><th>Itens vendidos</th><th>Comissão est. (R$)</th><th>Ação</th></tr>{linhas}</table></div>
         <div class="cartao" style="margin-top: 14px;"><h2>Cliques pelos links do painel</h2>
         <p class="muted">O bot posta o link direto da Shopee no grupo, então esses cliques só contam quando alguém abre o link curto do painel (/r/...). O painel roda só no seu PC (localhost), então por enquanto fica —. Para contar de verdade, o painel precisa estar na internet.</p>
-        <table><tr><th>Grupo</th><th>Cliques</th></tr>{cliques_grupos}</table>
-        <h3 style="margin-top: 14px;">Ofertas mais clicadas</h3>
-        <table><tr><th>Produto</th><th>Grupo</th><th>Cliques</th></tr>{linhas_c}</table></div>"""
+        <div class="cliques-bento">{cliques_chips}</div>
+        <h3 style="margin-top: 16px;">Ofertas mais clicadas</h3>
+        <div class="rank-lista">{linhas_c}</div></div>"""
 
     elif tela == "config":
         titulo = "Configurações"
-        linhas = "".join(
-            f'<div class="cartao"><h2>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</h2>'
-            f'<p class="muted">{GRUPOS[g]["categoria"]} · {carregar_config(g).get("desconto_minimo", 40)}% · '
-            f'{carregar_config(g).get("vendas_minimas", 500)} vendidos · {carregar_config(g).get("intervalo_minutos", 5)} min</p>'
-            f'<a href="/?tela=grupo&grupo={g}"><button class="btn peq" type="button">Abrir configurações</button></a></div>'
-            for g in GRUPOS)
-        conteudo = f'<div class="grade g4">{linhas}</div><p class="muted" style="margin-top:14px;">Cada grupo tem suas próprias configurações. Para o bot publicar sozinho, crie uma tarefa no Agendador de Tarefas do Windows por grupo: <b>py main.py --grupo {escapar("casa")}</b> — troque o grupo em cada tarefa.</p>'
+        cartoes_cfg = ""
+        for g in GRUPOS:
+            cfg_g = carregar_config(g)
+            pend_g, aprov_g, post_g, _paus = listas_grupo(g)
+            rodando_g = bool(cfg_g.get("rodando", True))
+            cartoes_cfg += (
+                f'<div class="cartao"><div class="cabecalho-secao"><h2>{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]}</h2>'
+                f'<span class="pill {"on" if rodando_g else "off"}">{"Rodando" if rodando_g else "Parado"}</span></div>'
+                f'<p class="muted">{GRUPOS[g]["categoria"]} · {cfg_g.get("desconto_minimo", 40)}% · '
+                f'{cfg_g.get("vendas_minimas", 500)} vendidos · {cfg_g.get("intervalo_minutos", 5)} min</p>'
+                f'<p class="muted">{len(pend_g)} para aprovar · {len(aprov_g)} em divulgação · {len(post_g)} já postados</p>'
+                f'<a href="/?tela=grupo&grupo={g}"><button class="btn peq" type="button">Abrir configurações</button></a></div>')
+        conteudo = f'''<div class="grade g2">{cartoes_cfg}</div>
+        <div class="grade g2" style="margin-top: 14px;">
+          <div class="cartao"><h2>🗓️ Agendador de Tarefas</h2>
+          <p class="muted">Para o bot publicar sozinho, crie uma tarefa no Agendador de Tarefas do Windows por grupo: <b>py main.py --grupo casa</b> — troque o grupo em cada tarefa.</p></div>
+          <div class="cartao"><h2>💡 Dica</h2>
+          <p class="muted">Deixe o painel em “Rodando” e o PC ligado no horário das tarefas. Itens confirmados em “Para aprovar” entram na fila e saem em rodízio, sem repetir por 3 dias.</p></div>
+        </div>'''
 
     else:
         titulo = "Início"
