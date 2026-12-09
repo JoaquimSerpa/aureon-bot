@@ -25,6 +25,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -67,6 +68,7 @@ def arquivos_grupo(grupo):
         "pendentes": os.path.join(PASTA, f"pendentes{sufixo}.json"),
         "aprovados": os.path.join(PASTA, f"aprovados{sufixo}.json"),
         "pausados": os.path.join(PASTA, f"pausados{sufixo}.json"),
+        "cancelados": os.path.join(PASTA, f"cancelados{sufixo}.json"),
     }
 
 
@@ -166,6 +168,52 @@ def chave_oferta(oferta):
     nome = str(oferta.get("nome", "")).strip().lower()
     link = str(oferta.get("link_afiliado", "")).strip()
     return nome + "|" + link
+
+
+# Mesma limpeza de nome que o main.py usa para reconhecer o mesmo
+# produto de vendedores diferentes. Precisa ser igual nos dois
+# arquivos, senão o cancelado de um lado não bloqueia do outro.
+_PALAVRAS_IGNORADAS = {
+    "de", "do", "da", "dos", "das", "e", "em", "para", "por", "com",
+    "kit", "pecas", "peca", "unidades", "unidade", "metro", "metros",
+    "magica", "magico", "multiuso", "universal", "original", "novo",
+    "nova", "promocao", "oferta", "frete", "gratis",
+}
+
+
+def tokens_produto(nome):
+    """Nome limpo como lista de palavras importantes (sem acento,
+    número, tamanho ou quantidade)."""
+    texto = unicodedata.normalize("NFKD", str(nome or "").lower())
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    texto = re.sub(r"[^a-z0-9 ]", " ", texto)
+    tokens = set()
+    for palavra in texto.split():
+        if palavra in _PALAVRAS_IGNORADAS:
+            continue
+        if any(c.isdigit() for c in palavra):
+            continue
+        if len(palavra) < 2:
+            continue
+        tokens.add(palavra)
+    return sorted(tokens)
+
+
+def registrar_cancelado(grupo, item):
+    """Anota um item cancelado em cancelados.json, para a próxima
+    busca não trazer ele de volta — nem o mesmo produto de outro
+    vendedor, com outro preço e outro link."""
+    arqs = arquivos_grupo(grupo)
+    cancelados = carregar_lista(arqs["cancelados"])
+    chave = chave_oferta(item)
+    if any(isinstance(c, dict) and c.get("chave") == chave for c in cancelados):
+        return
+    cancelados.append({
+        "chave": chave,
+        "nome": item.get("nome", ""),
+        "tokens": tokens_produto(item.get("nome")),
+    })
+    salvar_lista(arqs["cancelados"], cancelados)
 
 
 def id_estavel(item):
@@ -287,13 +335,15 @@ def confirmar_pendente(grupo, ident=None, indice=None):
 
 
 def cancelar_pendente(grupo, ident=None, indice=None):
-    """Apaga um item da lista de pendentes. Devolve o nome ou None."""
+    """Apaga um item da lista de pendentes e anota ele na lista de
+    cancelados, para a busca não trazer ele de volta. Devolve o nome ou None."""
     arqs = arquivos_grupo(grupo)
     pendentes = garantir_ids(arqs["pendentes"])
     pos = _indice_acao(pendentes, ident, indice)
     if pos is None:
         return None
     item = pendentes.pop(pos)
+    registrar_cancelado(grupo, item)
     salvar_lista(arqs["pendentes"], pendentes)
     return item.get("nome", "")
 

@@ -36,8 +36,10 @@ Tudo vem das variáveis de ambiente, que você coloca no arquivo .env
 import hashlib
 import json
 import os
+import re
 import sys
 import time
+import unicodedata
 import urllib.parse
 import urllib.request
 
@@ -92,6 +94,7 @@ def _arquivos_grupo(grupo):
             "pendentes": os.path.join(PASTA, "pendentes.json"),
             "aprovados": os.path.join(PASTA, "aprovados.json"),
             "pausados": os.path.join(PASTA, "pausados.json"),
+            "cancelados": os.path.join(PASTA, "cancelados.json"),
         }
     return {
         "config": os.path.join(PASTA, f"config-{grupo}.json"),
@@ -100,6 +103,7 @@ def _arquivos_grupo(grupo):
         "pendentes": os.path.join(PASTA, f"pendentes-{grupo}.json"),
         "aprovados": os.path.join(PASTA, f"aprovados-{grupo}.json"),
         "pausados": os.path.join(PASTA, f"pausados-{grupo}.json"),
+        "cancelados": os.path.join(PASTA, f"cancelados-{grupo}.json"),
     }
 
 
@@ -107,6 +111,7 @@ def _aplicar_grupo(grupo):
     """Troca os arquivos globais para o grupo dado. Devolve o slug válido."""
     global GRUPO_ATUAL, ARQUIVO_CONFIG, ARQUIVO_FILA, ARQUIVO_POSTADOS
     global ARQUIVO_PENDENTES, ARQUIVO_APROVADOS, ARQUIVO_PAUSADOS
+    global ARQUIVO_CANCELADOS
     global CONFIG, CATEGORIA, DESCONTO_MINIMO, VENDAS_MINIMAS, OFERTAS_POR_RODADA
     if grupo not in GRUPOS:
         print(f"Grupo desconhecido: {grupo}. Grupos: {', '.join(GRUPOS)}")
@@ -119,6 +124,7 @@ def _aplicar_grupo(grupo):
     ARQUIVO_PENDENTES = arqs["pendentes"]
     ARQUIVO_APROVADOS = arqs["aprovados"]
     ARQUIVO_PAUSADOS = arqs["pausados"]
+    ARQUIVO_CANCELADOS = arqs["cancelados"]
     CONFIG = carregar_config()
     CATEGORIA = CONFIG["categoria"]
     DESCONTO_MINIMO = CONFIG["desconto_minimo"]
@@ -135,6 +141,7 @@ ARQUIVO_POSTADOS = os.path.join(PASTA, "posted.json")
 ARQUIVO_PENDENTES = os.path.join(PASTA, "pendentes.json")
 ARQUIVO_APROVADOS = os.path.join(PASTA, "aprovados.json")
 ARQUIVO_PAUSADOS = os.path.join(PASTA, "pausados.json")
+ARQUIVO_CANCELADOS = os.path.join(PASTA, "cancelados.json")
 
 # Valores padrão, usados se o config.json não existir ou estiver incompleto.
 # "grupo" é preenchido com a categoria do grupo na primeira leitura.
@@ -237,6 +244,120 @@ def chave_oferta(oferta):
     return nome + "|" + link
 
 
+# Palavras que não dizem qual é o produto — só tamanho, quantidade,
+# kit ou enfeite do anúncio. Tirar elas deixa o nome "limpo" para
+# comparar se dois anúncios são o mesmo produto de vendedores
+# diferentes (ex.: as duas fitas dupla face).
+_PALAVRAS_IGNORADAS = {
+    "de", "do", "da", "dos", "das", "e", "em", "para", "por", "com",
+    "kit", "pecas", "peca", "unidades", "unidade", "metro", "metros",
+    "magica", "magico", "multiuso", "universal", "original", "novo",
+    "nova", "promocao", "oferta", "frete", "gratis",
+}
+
+
+def tokens_produto(nome):
+    """Nome do produto limpo, como um conjunto de palavras importantes.
+
+    Tira acento, número, tamanho (10L, 5m, 400 fios, 3x3m...),
+    quantidade (1/2, kit c/2...) e palavras de enfeite. O que sobra
+    é o "miolo" do produto, usado para reconhecer o mesmo produto
+    em anúncios diferentes.
+    """
+    texto = unicodedata.normalize("NFKD", str(nome or "").lower())
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    texto = re.sub(r"[^a-z0-9 ]", " ", texto)
+    tokens = set()
+    for palavra in texto.split():
+        if palavra in _PALAVRAS_IGNORADAS:
+            continue
+        # Palavra com número dentro é tamanho/quantidade/modelo.
+        if any(c.isdigit() for c in palavra):
+            continue
+        if len(palavra) < 2:
+            continue
+        tokens.add(palavra)
+    return tokens
+
+
+def mesmo_produto(tokens_a, tokens_b):
+    """Dois anúncios são o mesmo produto?
+
+    Sim quando têm pelo menos 4 palavras importantes em comum e
+    essas palavras são pelo menos 75% do anúncio menor. Ex.:
+    as duas fitas dupla face têm quase todas as palavras iguais,
+    só muda "mágica" / "metro". Já lençol de casal e lençol queen
+    de marcas diferentes não chegam nesse tanto em comum.
+    """
+    if not tokens_a or not tokens_b:
+        return False
+    comuns = tokens_a & tokens_b
+    if len(comuns) < 4:
+        return False
+    menor = min(len(tokens_a), len(tokens_b))
+    return len(comuns) / menor >= 0.75
+
+
+def _melhor_entre(a, b):
+    """De dois anúncios do mesmo produto, devolve o melhor: o mais
+    barato. Empatou no preço? Fica o que mais vendeu."""
+    preco_a = float(a.get("preco_novo") or 0)
+    preco_b = float(b.get("preco_novo") or 0)
+    if preco_a != preco_b:
+        return a if preco_a < preco_b else b
+    return a if int(a.get("vendidos") or 0) >= int(b.get("vendidos") or 0) else b
+
+
+def dedup_mais_barato(lista):
+    """Tira os repetidos de uma lista, ficando só com o mais barato
+    de cada produto. Devolve (lista_limpa, quantos_saíram)."""
+    limpa = []
+    saidos = 0
+    for item in lista:
+        if not isinstance(item, dict) or not item.get("nome"):
+            continue
+        tokens = tokens_produto(item.get("nome"))
+        trocou = False
+        for i, existente in enumerate(limpa):
+            if mesmo_produto(tokens, tokens_produto(existente.get("nome"))):
+                limpa[i] = _melhor_entre(existente, item)
+                saidos += 1
+                trocou = True
+                break
+        if not trocou:
+            limpa.append(dict(item))
+    return limpa, saidos
+
+
+def carregar_cancelados():
+    """Lê a lista de itens cancelados (cancelados.json).
+
+    Cada entrada guarda a chave exata (nome+link) e as palavras
+    do produto, para o item não voltar nem por outro vendedor."""
+    dados = carregar_lista(ARQUIVO_CANCELADOS)
+    cancelados = []
+    for entrada in dados:
+        if isinstance(entrada, dict):
+            cancelados.append(entrada)
+        elif isinstance(entrada, str):
+            cancelados.append({"chave": entrada, "tokens": []})
+    return cancelados
+
+
+def foi_cancelado(oferta, cancelados):
+    """Diz se uma oferta é um item que o Joaquim já cancelou —
+    pelo link exato ou por ser o mesmo produto de outro vendedor."""
+    chave = chave_oferta(oferta)
+    tokens = tokens_produto(oferta.get("nome"))
+    for entrada in cancelados:
+        if entrada.get("chave") == chave:
+            return True
+        tokens_c = set(entrada.get("tokens") or [])
+        if tokens_c and mesmo_produto(tokens, tokens_c):
+            return True
+    return False
+
+
 def salvar_indice_rodizio(novo_indice):
     """Salva só o ponteiro do rodízio no config.json, sem mexer no resto."""
     try:
@@ -285,23 +406,57 @@ def adicionar_pendentes(novas_ofertas):
     """
     Coloca ofertas novas na lista de pendentes (pendentes.json),
     sem duplicar o que já está em pendentes, em aprovados ou em
-    já postados (posted.json). Devolve (adicionados, ignorados).
+    já postados (posted.json), e sem trazer de volta o que o
+    Joaquim cancelou (cancelados.json). Do mesmo produto, fica
+    só o mais barato — se chegar um mais barato que um pendente,
+    ele troca o lugar do mais caro. Devolve (adicionados, ignorados).
     Não publica nada — só enche a lista para o Joaquim aprovar.
     """
     pendentes = carregar_lista(ARQUIVO_PENDENTES)
+    # Limpa repetidos que já estavam em pendentes (ex.: as duas
+    # fitas dupla face), ficando só com o mais barato de cada um.
+    pendentes, _saidos = dedup_mais_barato(pendentes)
     aprovados = carregar_lista(ARQUIVO_APROVADOS)
     postados = set(carregar_lista(ARQUIVO_POSTADOS))
+    cancelados = carregar_cancelados()
     chaves = {chave_oferta(item) for item in pendentes}
     chaves |= {chave_oferta(item) for item in aprovados}
     chaves |= postados
     adicionados = 0
     ignorados = 0
+    # Primeiro tira os repetidos das ofertas novas, ficando só
+    # com o mais barato de cada produto.
+    novas_ofertas, _ = dedup_mais_barato(list(novas_ofertas or []))
     for oferta in novas_ofertas:
         if not isinstance(oferta, dict) or not oferta.get("nome"):
             ignorados += 1
             continue
+        if foi_cancelado(oferta, cancelados):
+            ignorados += 1
+            continue
         chave = chave_oferta(oferta)
         if chave in chaves:
+            ignorados += 1
+            continue
+        # Mesmo produto já em pendentes, mas mais caro? Troca.
+        tokens = tokens_produto(oferta.get("nome"))
+        trocou = False
+        for i, existente in enumerate(pendentes):
+            if mesmo_produto(tokens, tokens_produto(existente.get("nome"))):
+                if float(oferta.get("preco_novo") or 0) < float(existente.get("preco_novo") or 0):
+                    chaves.discard(chave_oferta(existente))
+                    pendentes[i] = dict(oferta)
+                    chaves.add(chave)
+                    adicionados += 1
+                else:
+                    ignorados += 1
+                trocou = True
+                break
+        if trocou:
+            continue
+        # Mesmo produto já aprovado ou já postado? Não traz de novo.
+        if any(mesmo_produto(tokens, tokens_produto(a.get("nome")))
+               for a in aprovados):
             ignorados += 1
             continue
         pendentes.append(dict(oferta))
@@ -542,31 +697,40 @@ def _converter_oferta(no):
         return None
 
 
-def _buscar_por_categoria(codigo_categoria, limite=50):
-    """Busca os mais vendidos de uma categoria (sortType 2 = mais vendidos)."""
+def _buscar_por_categoria(codigo_categoria, limite=50, pagina=1):
+    """Busca os mais vendidos de uma categoria (sortType 2 = mais vendidos).
+
+    Devolve (produtos, tem_proxima_pagina). A API só devolve uma
+    página por chamada, então para ver mais produtos é preciso
+    pedir a página 2, 3... — antes o bot só pedia a página 1.
+    """
     consulta = (
         "query { productOfferV2(productCatId: "
-        f"{codigo_categoria}, sortType: 2, page: 1, limit: {limite}) "
+        f"{codigo_categoria}, sortType: 2, page: {pagina}, limit: {limite}) "
         f"{{ nodes {{ {_CAMPOS_OFERTA} }} pageInfo {{ hasNextPage }} }} }}"
     )
     dados = _chamar_api_shopee(consulta)
     if not dados:
-        return []
-    return (dados.get("productOfferV2") or {}).get("nodes") or []
+        return [], False
+    bloco = dados.get("productOfferV2") or {}
+    tem_proxima = bool((bloco.get("pageInfo") or {}).get("hasNextPage"))
+    return bloco.get("nodes") or [], tem_proxima
 
 
-def _buscar_por_palavra(palavra, limite=20):
+def _buscar_por_palavra(palavra, limite=20, pagina=1):
     """Busca produtos por palavra-chave, ordenados por mais vendidos."""
     consulta = (
         "query { productOfferV2(keyword: "
         f"{json.dumps(palavra, ensure_ascii=False)}, sortType: 2, "
-        f"page: 1, limit: {limite}) "
+        f"page: {pagina}, limit: {limite}) "
         f"{{ nodes {{ {_CAMPOS_OFERTA} }} pageInfo {{ hasNextPage }} }} }}"
     )
     dados = _chamar_api_shopee(consulta)
     if not dados:
-        return []
-    return (dados.get("productOfferV2") or {}).get("nodes") or []
+        return [], False
+    bloco = dados.get("productOfferV2") or {}
+    tem_proxima = bool((bloco.get("pageInfo") or {}).get("hasNextPage"))
+    return bloco.get("nodes") or [], tem_proxima
 
 
 def buscar_ofertas_shopee():
@@ -607,15 +771,31 @@ def buscar_ofertas_shopee():
                     ofertas.append(oferta)
 
         # 1) Busca por categoria, quando a categoria do painel é conhecida.
+        #    Antes o bot só pedia a página 1 (os 50 mais vendidos) — por
+        #    isso toda busca trazia os mesmos produtos e quase nada de
+        #    novo. Agora ele varre as páginas 1 a 4 (até 200 produtos),
+        #    parando quando a API diz que não há próxima página.
         codigo_categoria = _codigo_categoria_grupo()
         if codigo_categoria is not None:
-            _adicionar(_buscar_por_categoria(codigo_categoria))
+            for pagina in range(1, 5):
+                nos, tem_proxima = _buscar_por_categoria(codigo_categoria, pagina=pagina)
+                if not nos:
+                    break
+                _adicionar(nos)
+                if not tem_proxima:
+                    break
 
         # 2) Reserva: busca por palavra, só se a busca por categoria
         #    não trouxe nada (ou se a categoria não é conhecida).
         if not ofertas:
             for palavra in _palavras_grupo():
-                _adicionar(_buscar_por_palavra(palavra))
+                for pagina in range(1, 3):
+                    nos, tem_proxima = _buscar_por_palavra(palavra, pagina=pagina)
+                    if not nos:
+                        break
+                    _adicionar(nos)
+                    if not tem_proxima:
+                        break
                 if ofertas:
                     break
 
