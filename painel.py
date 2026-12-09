@@ -754,6 +754,8 @@ table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #1c2420; }
 th { color: #8fa398; font-size: 12px; letter-spacing: 1px; }
 .linha { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+.toast { position: fixed; top: 16px; right: 16px; z-index: 9999; background: #0e2b1f; color: #2fe6a7; border: 1px solid #1d5c40; border-radius: 14px; padding: 12px 16px; font-weight: 700; max-width: 90vw; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+.toast.erro { background: #2a1414; color: #f08a8a; border-color: #5c1d1d; }
 .check { display: flex; gap: 8px; align-items: center; margin-top: 12px; font-size: 14px; }
 .check input { width: auto; }
 @media (max-width: 900px) {
@@ -812,21 +814,23 @@ def _info_txt(item):
     return " · ".join(partes)
 
 
-def _cartao_produto(item, grupo, indice, aba):
+def _cartao_produto(item, grupo, indice, aba, voltar=None):
     """Cartão compacto de um produto (foto pequena, 2 linhas de nome)."""
+    if voltar is None:
+        voltar = "/?tela=grupo&grupo=" + grupo
     foto = ""
     if item.get("imagem"):
         foto = f'<img src="{escapar(item.get("imagem", ""))}" alt="">'
     if aba == "aprovar":
         botoes = f"""
           <div class="botoes">
-            <form method="post" action="/confirmar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar('/' + '?tela=grupo&grupo=' + grupo)}"><button class="btn peq" type="submit">Confirmar</button></form>
-            <form method="post" action="/cancelar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar('/' + '?tela=grupo&grupo=' + grupo)}"><button class="btn sec peq" type="submit">Cancelar</button></form>
+            <form class="ajax-form" method="post" action="/confirmar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn peq" type="submit">Confirmar</button></form>
+            <form class="ajax-form" method="post" action="/cancelar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn sec peq" type="submit">Cancelar</button></form>
           </div>"""
     else:
         botoes = f"""
           <div class="botoes">
-            <form method="post" action="/remover_aprovado"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar('/' + '?tela=grupo&grupo=' + grupo)}"><button class="btn perigo peq" type="submit">Remover</button></form>
+            <form class="ajax-form" method="post" action="/remover_aprovado"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn perigo peq" type="submit">Remover</button></form>
           </div>"""
     return f"""
       <div class="prod">
@@ -838,10 +842,10 @@ def _cartao_produto(item, grupo, indice, aba):
       </div>"""
 
 
-def _grade_produtos(itens, grupo, aba, vazio):
+def _grade_produtos(itens, grupo, aba, vazio, voltar=None):
     if not itens:
         return f'<p class="muted">{vazio}</p>'
-    cards = "".join(_cartao_produto(item, grupo, i, aba)
+    cards = "".join(_cartao_produto(item, grupo, i, aba, voltar)
                     for i, item in enumerate(itens))
     return f'<div class="grade gprod">{cards}</div>'
 
@@ -948,13 +952,13 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         if paus:
             linhas = "".join(
                 f'<tr><td>{escapar(item.get("nome", ""))}</td>'
-                f'<td><form method="post" action="/reativar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{i}"><input type="hidden" name="voltar" value="{escapar("/?tela=grupo&grupo=" + grupo)}"><button class="btn peq" type="submit">Voltar a divulgar</button></form></td></tr>'
+                f'<td><form class="ajax-form" method="post" action="/reativar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{i}"><input type="hidden" name="voltar" value="{escapar("/?tela=grupo&grupo=" + grupo)}"><button class="btn peq" type="submit">Voltar a divulgar</button></form></td></tr>'
                 for i, item in enumerate(paus))
             pausados_html = f'<div class="cartao"><h2>Pausados ({len(paus)})</h2><table><tr><th>Produto</th><th></th></tr>{linhas}</table></div>'
         conteudo = f"""
         <div class="cartao">
           <div class="linha"><div><h2>Status</h2>{status}</div>{botao}</div>
-          <p class="muted">{len(pend)} para aprovar · {len(aprov)} em divulgação · {len(post)} já postados · {config.get("intervalo_minutos", 5)} min entre mensagens</p>
+          <p class="muted" id="resumo-grupo" data-grupo="{grupo}">{len(pend)} para aprovar · {len(aprov)} em divulgação · {len(post)} já postados · {config.get("intervalo_minutos", 5)} min entre mensagens</p>
           <form method="post" action="/buscar"><input type="hidden" name="grupo" value="{grupo}"><button class="btn bloco" type="submit">🔍 Buscar novas ofertas</button></form>
           <form method="post" action="/limpar_postados" onsubmit="return confirm('Limpar o histórico de já postados? O bot pode postar os mesmos itens de novo.')"><input type="hidden" name="grupo" value="{grupo}"><button class="btn sec bloco" type="submit">Limpar histórico de já postados</button></form>
         </div>
@@ -1000,9 +1004,9 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             <button class="btn bloco" type="submit">Testar conexão</button>
           </form>
         </div>
-        <h2 style="margin: 24px 0 12px;">Para aprovar ({len(pend)})</h2>
+        <h2 id="titulo-aprovar" style="margin: 24px 0 12px;">Para aprovar ({len(pend)})</h2>
         {_grade_produtos(pend, grupo, "aprovar", "Nenhum item para aprovar. Clique em Buscar novas ofertas ou cole um link.")}
-        <h2 style="margin: 24px 0 12px;">Em divulgação ({len(aprov)})</h2>
+        <h2 id="titulo-divulgacao" style="margin: 24px 0 12px;">Em divulgação ({len(aprov)})</h2>
         {_grade_produtos(aprov, grupo, "divulgacao", "Nenhum item em divulgação. Confirme itens em Para aprovar.")}
         <div style="margin-top: 14px;">{pausados_html}</div>"""
 
@@ -1014,7 +1018,8 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             pend, aprov, _post, _paus = listas_grupo(g)
             itens = pend if tela == "aprovar" else aprov
             secoes += f'<h2 style="margin: 24px 0 12px;">{GRUPOS[g]["icone"]} {GRUPOS[g]["nome"]} ({len(itens)})</h2>'
-            secoes += _grade_produtos(itens, g, aba, "Nenhum item aqui.")
+            secoes += _grade_produtos(itens, g, aba, "Nenhum item aqui.",
+                                      voltar="/?tela=aprovar" if tela == "aprovar" else "/?tela=divulgacao")
         conteudo = secoes
 
     elif tela == "estatisticas":
@@ -1086,6 +1091,87 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
 <script>
   var CATEGORIA_BOT = {json.dumps(config_atual.get("categoria", ""), ensure_ascii=False)};
   var DESCONTO_MINIMO = {int(config_atual.get("desconto_minimo", 40))};
+  // --- Não perder a rolagem: ações sem AJAX salvam a posição antes de
+  // enviar e a página volta para o mesmo lugar depois de carregar. ---
+  (function () {{
+    var salvo = sessionStorage.getItem("aureon_scroll");
+    if (salvo !== null) {{
+      sessionStorage.removeItem("aureon_scroll");
+      window.scrollTo(0, parseInt(salvo, 10) || 0);
+    }}
+    document.querySelectorAll("form:not(.ajax-form)").forEach(function (form) {{
+      form.addEventListener("submit", function () {{
+        sessionStorage.setItem("aureon_scroll", String(window.scrollY));
+      }});
+    }});
+  }})();
+  function mostrarToast(mensagem, ehErro) {{
+    var aviso = document.createElement("div");
+    aviso.className = "toast" + (ehErro ? " erro" : "");
+    aviso.textContent = mensagem;
+    document.body.appendChild(aviso);
+    setTimeout(function () {{ aviso.remove(); }}, 4000);
+  }}
+  function ajustarContagem(h2, delta) {{
+    if (!h2) return;
+    h2.textContent = h2.textContent.replace(/\\((\\d+)\\)/, function (m, n) {{
+      return "(" + Math.max(0, parseInt(n, 10) + delta) + ")";
+    }});
+  }}
+  async function atualizarResumoGrupo(grupo) {{
+    var resumo = document.getElementById("resumo-grupo");
+    if (!resumo) return;
+    try {{
+      var resposta = await fetch("/api/status?grupo=" + encodeURIComponent(grupo));
+      var dados = await resposta.json();
+      var intervalo = resumo.textContent.split("·").pop().trim();
+      resumo.textContent = dados.pendentes + " para aprovar · " + dados.aprovados + " em divulgação · " + dados.postados + " já postados · " + intervalo;
+      ajustarContagem(document.getElementById("titulo-aprovar"), 0);
+      document.getElementById("titulo-aprovar").textContent = "Para aprovar (" + dados.pendentes + ")";
+      document.getElementById("titulo-divulgacao").textContent = "Em divulgação (" + dados.aprovados + ")";
+    }} catch (erro) {{}}
+  }}
+  // --- Confirmar / Cancelar / Remover / Reativar sem recarregar a página.
+  // O item some da lista na hora e a rolagem fica onde estava. ---
+  document.querySelectorAll("form.ajax-form").forEach(function (form) {{
+    form.addEventListener("submit", async function (evento) {{
+      evento.preventDefault();
+      var botao = form.querySelector("button");
+      if (botao) botao.disabled = true;
+      try {{
+        var resposta = await fetch(form.action, {{
+          method: "POST",
+          headers: {{ "X-Requested-With": "fetch" }},
+          body: new FormData(form)
+        }});
+        var dados = await resposta.json();
+        if (!dados.ok) {{ mostrarToast(dados.erro || dados.mensagem || "Não consegui fazer isso agora.", true); return; }}
+        var grupo = (new FormData(form)).get("grupo") || "";
+        var linha = form.closest("tr");
+        var cartao = form.closest(".prod");
+        if (cartao) {{
+          var grade = cartao.closest(".grade");
+          var h2 = grade ? grade.previousElementSibling : null;
+          cartao.remove();
+          if (h2 && h2.tagName === "H2") ajustarContagem(h2, -1);
+          if (grade && !grade.querySelector(".prod")) {{
+            var vazio = document.createElement("p");
+            vazio.className = "muted";
+            vazio.textContent = "Nenhum item aqui.";
+            grade.replaceWith(vazio);
+          }}
+          if (document.getElementById("resumo-grupo")) await atualizarResumoGrupo(grupo);
+        }} else if (linha) {{
+          linha.remove();
+        }}
+        mostrarToast(dados.mensagem || "Pronto!");
+      }} catch (erro) {{
+        mostrarToast("Não consegui fazer isso agora. Tente de novo.", true);
+      }} finally {{
+        if (botao) botao.disabled = false;
+      }}
+    }});
+  }});
   function formatarPreco(valor) {{
     if (valor === null || valor === undefined || valor === "") return "";
     return Number(valor).toFixed(2).replace(".", ",");
@@ -1244,6 +1330,18 @@ class Painel(BaseHTTPRequestHandler):
                 destino += sep + "erro=" + urllib.parse.quote(erro_msg)
             self._voltar({"voltar": [destino], "_msg": [msg]})
 
+        def responder_acao(mensagem, erro_msg=""):
+            """Se o pedido veio por fetch (AJAX), responde JSON sem recarregar.
+
+            Devolve True quando já respondeu; senão False e o fluxo normal
+            (redirecionar e recarregar) continua.
+            """
+            if self.headers.get("X-Requested-With") != "fetch":
+                return False
+            self._responder_json({"ok": not erro_msg,
+                                  "mensagem": mensagem, "erro": erro_msg})
+            return True
+
         if self.path == "/ligar":
             config["rodando"] = True
             salvar_config(grupo, config)
@@ -1303,7 +1401,9 @@ class Painel(BaseHTTPRequestHandler):
             except ValueError:
                 indice = -1
             nome = confirmar_pendente(grupo, indice)
-            voltar_com(f"Item confirmado e em divulgação: {nome}" if nome else "Não achei esse item para confirmar.")
+            if not responder_acao(f"Item confirmado e em divulgação: {nome}" if nome else "Não achei esse item para confirmar.",
+                                  "" if nome else "Não achei esse item para confirmar."):
+                voltar_com(f"Item confirmado e em divulgação: {nome}" if nome else "Não achei esse item para confirmar.")
             return
 
         if self.path == "/cancelar":
@@ -1312,7 +1412,9 @@ class Painel(BaseHTTPRequestHandler):
             except ValueError:
                 indice = -1
             nome = cancelar_pendente(grupo, indice)
-            voltar_com(f"Item cancelado: {nome}" if nome else "Não achei esse item para cancelar.")
+            if not responder_acao(f"Item cancelado: {nome}" if nome else "Não achei esse item para cancelar.",
+                                  "" if nome else "Não achei esse item para cancelar."):
+                voltar_com(f"Item cancelado: {nome}" if nome else "Não achei esse item para cancelar.")
             return
 
         if self.path == "/remover_aprovado":
@@ -1321,7 +1423,9 @@ class Painel(BaseHTTPRequestHandler):
             except ValueError:
                 indice = -1
             nome = remover_aprovado(grupo, indice)
-            voltar_com(f"Item removido da divulgação: {nome}" if nome else "Não achei esse item em divulgação.")
+            if not responder_acao(f"Item removido da divulgação: {nome}" if nome else "Não achei esse item em divulgação.",
+                                  "" if nome else "Não achei esse item em divulgação."):
+                voltar_com(f"Item removido da divulgação: {nome}" if nome else "Não achei esse item em divulgação.")
             return
 
         if self.path == "/reativar":
@@ -1330,7 +1434,9 @@ class Painel(BaseHTTPRequestHandler):
             except ValueError:
                 indice = -1
             nome = reativar_pausado(grupo, indice)
-            voltar_com(f"Item voltou para divulgação: {nome}" if nome else "Não achei esse item pausado.")
+            if not responder_acao(f"Item voltou para divulgação: {nome}" if nome else "Não achei esse item pausado.",
+                                  "" if nome else "Não achei esse item pausado."):
+                voltar_com(f"Item voltou para divulgação: {nome}" if nome else "Não achei esse item pausado.")
             return
 
         if self.path == "/testar-conexao":
