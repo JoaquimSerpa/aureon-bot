@@ -1229,8 +1229,8 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
       try {{
         var resposta = await fetch(form.action, {{
           method: "POST",
-          headers: {{ "X-Requested-With": "fetch" }},
-          body: new FormData(form)
+          headers: {{ "X-Requested-With": "fetch", "Content-Type": "application/x-www-form-urlencoded" }},
+          body: new URLSearchParams(new FormData(form))
         }});
         var dados = await resposta.json();
         if (!dados.ok) {{ mostrarToast(dados.erro || dados.mensagem || "Não consegui fazer isso agora.", true); return; }}
@@ -1308,9 +1308,42 @@ class Painel(BaseHTTPRequestHandler):
     """Atende as páginas e os botões do painel."""
 
     def _ler_formulario(self):
+        """Lê os campos de um formulário POST.
+
+        Aceita os dois formatos que o navegador envia:
+        - application/x-www-form-urlencoded (formulário normal)
+        - multipart/form-data (quando o JavaScript envia new FormData)
+
+        Antes só o primeiro era lido: o FormData do AJAX chegava como
+        multipart, o parse_qs não achava nenhum campo (id, grupo,
+        indice...) e toda ação AJAX caía em "Não achei esse item".
+        """
         tamanho = int(self.headers.get("Content-Length", 0) or 0)
-        corpo = self.rfile.read(tamanho).decode("utf-8", errors="ignore")
-        return urllib.parse.parse_qs(corpo)
+        corpo = self.rfile.read(tamanho)
+        tipo = self.headers.get("Content-Type", "") or ""
+        if "multipart/form-data" in tipo:
+            # Extrai o boundary: multipart/form-data; boundary=----...
+            partes_tipo = [p.strip() for p in tipo.split(";")]
+            boundary = ""
+            for parte in partes_tipo:
+                if parte.startswith("boundary="):
+                    boundary = parte.split("=", 1)[1].strip().strip('"')
+            dados = {}
+            if boundary:
+                separador = ("--" + boundary).encode("utf-8")
+                for bloco in corpo.split(separador):
+                    if b'Content-Disposition: form-data; name="' not in bloco:
+                        continue
+                    cabecalho, _, valor = bloco.partition(b"\r\n\r\n")
+                    if not valor:
+                        continue
+                    nome = cabecalho.split(b'name="', 1)[1].split(b'"', 1)[0].decode("utf-8", errors="ignore")
+                    # Tira o \r\n final de cada parte.
+                    if valor.endswith(b"\r\n"):
+                        valor = valor[:-2]
+                    dados[nome] = [valor.decode("utf-8", errors="ignore")]
+            return dados
+        return urllib.parse.parse_qs(corpo.decode("utf-8", errors="ignore"))
 
     def _responder_pagina(self, tela="inicio", grupo="casa", periodo=30,
                           mensagem="", erro=""):
