@@ -1,5 +1,5 @@
 @echo off
-chcp 65001 >nul
+setlocal
 title Atualizar Aureon Bot
 echo ========================================
 echo  Atualizando o Aureon Bot...
@@ -16,23 +16,36 @@ curl -sL -o painel.py.novo https://raw.githubusercontent.com/JoaquimSerpa/aureon
 echo Baixando main.py novo...
 curl -sL -o main.py.novo https://raw.githubusercontent.com/JoaquimSerpa/aureon-bot/main/main.py
 echo.
-for %%F in (painel.py.novo main.py.novo) do (
-  if not exist %%F (
-    echo Erro: nao consegui baixar %%F. Verifique sua internet e tente de novo.
-    echo Seus arquivos antigos nao foram apagados.
-    pause
-    exit /b 1
-  )
-  findstr /C:"404: Not Found" %%F >nul && (
-    echo Erro: o GitHub devolveu 404 ao baixar %%F.
-    echo Seus arquivos antigos nao foram apagados.
-    del %%F
-    pause
-    exit /b 1
-  )
+if not exist painel.py.novo (
+  echo Erro: nao consegui baixar painel.py. Verifique sua internet e tente de novo.
+  echo Seus arquivos antigos nao foram apagados.
+  pause
+  exit /b 1
 )
-for /f %%A in ('powershell -command "(Get-Item painel.py.novo).Length"') do set TAM_PAINEL=%%A
-for /f %%A in ('powershell -command "(Get-Item main.py.novo).Length"') do set TAM_MAIN=%%A
+if not exist main.py.novo (
+  echo Erro: nao consegui baixar main.py. Verifique sua internet e tente de novo.
+  echo Seus arquivos antigos nao foram apagados.
+  pause
+  exit /b 1
+)
+findstr /C:"404: Not Found" painel.py.novo >nul
+if not errorlevel 1 (
+  echo Erro: o GitHub devolveu 404 ao baixar painel.py.
+  echo Seus arquivos antigos nao foram apagados.
+  del painel.py.novo main.py.novo
+  pause
+  exit /b 1
+)
+findstr /C:"404: Not Found" main.py.novo >nul
+if not errorlevel 1 (
+  echo Erro: o GitHub devolveu 404 ao baixar main.py.
+  echo Seus arquivos antigos nao foram apagados.
+  del painel.py.novo main.py.novo
+  pause
+  exit /b 1
+)
+for %%A in (painel.py.novo) do set TAM_PAINEL=%%~zA
+for %%A in (main.py.novo) do set TAM_MAIN=%%~zA
 if %TAM_PAINEL% LSS 10000 (
   echo Erro: painel.py baixado esta muito pequeno (%TAM_PAINEL% bytes). Download falhou.
   echo Seus arquivos antigos nao foram apagados.
@@ -61,4 +74,6 @@ echo Nao feche esta janela, ela e o painel.
 echo Depois abra no Chrome: http://localhost:8000
 echo.
 py painel.py
+echo.
+echo O painel parou. Aperte qualquer tecla para fechar esta janela.
 pause
