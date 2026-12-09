@@ -1167,7 +1167,30 @@ table.tabela-fila td:nth-child(2) { font-weight: 650; }
   .gprod { grid-template-columns: repeat(2, 1fr); }
   .grupo-pills { grid-template-columns: repeat(2, 1fr); }
   .cliques-bento { grid-template-columns: repeat(2, 1fr); }
+  .stats-nexora { grid-template-columns: repeat(2, 1fr); }
+  .hero .esfera { display: none; }
+  .hero h2 { font-size: 26px; }
 }
+/* --- NEXORA e referências: hero, estatísticas, gráfico, glow violeta ---
+   O roxo/violeta é acento SECUNDÁRIO e discreto; a identidade continua
+   sendo o escuro profundo com verde-menta. */
+.gradiente-texto { background: linear-gradient(90deg, #2fe6a7, #a78bfa); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.hero { position: relative; overflow: hidden; border-radius: 24px; padding: 28px 30px; margin-bottom: 16px; background: radial-gradient(600px 220px at 85% 0%, rgba(167,139,250,0.22), transparent 60%), radial-gradient(500px 200px at 8% 100%, rgba(47,230,167,0.14), transparent 60%), linear-gradient(180deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015)); border: 1px solid rgba(255,255,255,0.09); box-shadow: 0 14px 34px rgba(0,0,0,0.4); }
+.hero .olho { font-size: 11px; letter-spacing: 3px; font-weight: 800; color: #a78bfa; text-transform: uppercase; }
+.hero h2 { margin: 8px 0 6px; font-size: 34px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.12; max-width: 580px; }
+.hero p { margin: 0 0 16px; color: #b8c6bb; font-size: 15px; max-width: 520px; }
+.hero .esfera { position: absolute; right: 54px; top: 50%; width: 150px; height: 150px; margin-top: -75px; border-radius: 50%; background: radial-gradient(circle at 32% 28%, rgba(255,255,255,0.55), rgba(255,255,255,0.08) 32%, rgba(167,139,250,0.28) 58%, rgba(47,230,167,0.16) 78%, rgba(255,255,255,0.03)); border: 1px solid rgba(255,255,255,0.22); box-shadow: 0 0 60px rgba(167,139,250,0.35), 0 0 90px rgba(47,230,167,0.14), inset 0 0 30px rgba(255,255,255,0.08); }
+.stats-nexora { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+.stat .rotulo-stat { font-size: 11.5px; letter-spacing: 1.5px; text-transform: uppercase; color: #93a89b; font-weight: 700; }
+.stat .num { font-size: 32px; }
+.stat .detalhe { font-size: 12.5px; color: #2fe6a7; font-weight: 700; margin-top: 2px; }
+.stat.destaque { border: 1px solid rgba(167,139,250,0.45); background: linear-gradient(180deg, rgba(167,139,250,0.12), rgba(47,230,167,0.05)); box-shadow: 0 10px 28px rgba(0,0,0,0.35), 0 0 24px rgba(167,139,250,0.12); }
+.cartao.destaque { grid-column: span 2; border: 1px solid rgba(167,139,250,0.45); background: linear-gradient(180deg, rgba(167,139,250,0.12), rgba(47,230,167,0.05)); box-shadow: 0 10px 28px rgba(0,0,0,0.35), 0 0 24px rgba(167,139,250,0.12); }
+.grafico { margin-top: 16px; }
+.grafico svg { width: 100%; height: auto; display: block; }
+.grafico .eixo { font-size: 11px; fill: #93a89b; }
+.colar-link input { transition: border-color .25s ease, box-shadow .25s ease; }
+.colar-link input:focus { border-color: #a78bfa; box-shadow: 0 0 0 3px rgba(167,139,250,0.22), 0 0 18px rgba(167,139,250,0.28), 0 0 0 3px rgba(47,230,167,0.10); }
 """
 
 
@@ -1262,6 +1285,67 @@ def _grade_produtos(itens, grupo, aba, vazio, voltar=None):
     return f'<div class="grade gprod">{cards}</div>'
 
 
+def _grafico_area(serie, dias=30):
+    """Gráfico de área em SVG puro (sem biblioteca externa) da comissão
+    estimada por dia, com gradiente violeta → menta (NEXORA).
+
+    Recebe a serie_diaria do conversionReport. Sem dados (tudo zero
+    ou série vazia), devolve um estado vazio bonito — nunca inventa
+    números."""
+    serie = (serie or [])[-dias:]
+    if not serie or all(float(p.get("comissao") or 0) <= 0 for p in serie):
+        return ('<div class="cartao grafico"><h2>Crescimento</h2>'
+                '<p class="muted">Sem vendas ainda — quando a primeira '
+                'venda chegar, o gráfico da comissão aparece aqui.</p></div>')
+    largura, altura = 720, 200
+    pad = 8
+    topo = 22
+    maximo = max(float(p.get("comissao") or 0) for p in serie) or 1
+    n = len(serie)
+
+    def px(i):
+        return pad + (largura - 2 * pad) * (i / (n - 1) if n > 1 else 0.5)
+
+    def py(v):
+        return altura - pad - (altura - pad - topo) * (v / maximo)
+
+    pontos = " ".join(
+        f"{px(i):.1f},{py(float(p.get('comissao') or 0)):.1f}"
+        for i, p in enumerate(serie))
+    area = (f"M{pad},{altura - pad} "
+            + " ".join(f"L{px(i):.1f},{py(float(p.get('comissao') or 0)):.1f}"
+                       for i, p in enumerate(serie))
+            + f" L{largura - pad},{altura - pad} Z")
+    total = sum(float(p.get("comissao") or 0) for p in serie)
+    ultimo = serie[-1]
+    return (
+        f'<div class="cartao grafico"><h2>Crescimento</h2>'
+        f'<p class="muted">Comissão estimada por dia · últimos {n} dias · '
+        f'total {formatar_reais(total)}</p>'
+        f'<svg viewBox="0 0 {largura} {altura + 18}" role="img" '
+        f'aria-label="Gráfico de comissão por dia">'
+        '<defs>'
+        '<linearGradient id="gradArea" x1="0" y1="0" x2="0" y2="1">'
+        '<stop offset="0%" stop-color="#a78bfa" stop-opacity="0.45"/>'
+        '<stop offset="55%" stop-color="#2fe6a7" stop-opacity="0.16"/>'
+        '<stop offset="100%" stop-color="#2fe6a7" stop-opacity="0"/>'
+        '</linearGradient>'
+        '<linearGradient id="gradLinha" x1="0" y1="0" x2="1" y2="0">'
+        '<stop offset="0%" stop-color="#a78bfa"/>'
+        '<stop offset="100%" stop-color="#2fe6a7"/>'
+        '</linearGradient></defs>'
+        f'<path d="{area}" fill="url(#gradArea)"/>'
+        f'<polyline points="{pontos}" fill="none" stroke="url(#gradLinha)" '
+        f'stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>'
+        f'<circle cx="{px(n - 1):.1f}" cy="{py(float(ultimo.get("comissao") or 0)):.1f}" '
+        f'r="4.5" fill="#2fe6a7" stroke="#05080a" stroke-width="1.5"/>'
+        f'<text class="eixo" x="{pad}" y="12">{formatar_reais(maximo)}</text>'
+        f'<text class="eixo" x="{pad}" y="{altura + 14}">{escapar(serie[0].get("dia", ""))}</text>'
+        f'<text class="eixo" x="{largura - pad}" y="{altura + 14}" text-anchor="end">'
+        f'{escapar(serie[-1].get("dia", ""))}</text>'
+        '</svg></div>')
+
+
 def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
            estatisticas=None, erro_est=None):
     """Monta a página inteira do painel."""
@@ -1342,13 +1426,31 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
             ultimos = f'<div class="cartao"><h2>Últimos envios</h2><div class="envios">{linhas}</div></div>'
         else:
             ultimos = '<div class="cartao"><h2>Últimos envios</h2><p class="muted">Nada enviado ainda.</p></div>'
+        # Crescimento (NEXORA): comissão por dia nos últimos 30 dias,
+        # a partir do conversionReport que o painel já agrega. Sem API
+        # ou sem vendas, o gráfico mostra o estado vazio — nunca
+        # inventa número.
+        try:
+            est_home, _erro_home = buscar_estatisticas(30)
+            serie_home = (est_home or {}).get("serie_diaria") or []
+        except Exception:
+            serie_home = []
+        grafico = _grafico_area(serie_home, 30)
         conteudo = f"""
-        <div class="grade g4">
-          <div class="cartao"><div class="num">{total_pend}</div><div class="muted">para aprovar</div></div>
-          <div class="cartao"><div class="num">{total_aprov}</div><div class="muted">em divulgação</div></div>
-          <div class="cartao"><div class="num">{total_post}</div><div class="muted">já postados</div></div>
-          <div class="cartao"><div class="num">{rodando_n}/4</div><div class="muted">bots rodando</div></div>
+        <div class="hero">
+          <div class="esfera"></div>
+          <div class="olho">AureonBot · Painel</div>
+          <h2>Suas ofertas, <span class="gradiente-texto">vendendo</span> sozinhas.</h2>
+          <p>O AureonBot busca as melhores ofertas da Shopee, você aprova e o grupo recebe tudo em rodízio — sem repetir por 3 dias.</p>
+          <a href="/?tela=fila&grupo=casa"><button class="btn" type="button">Ver a fila →</button></a>
         </div>
+        <div class="stats-nexora">
+          <div class="cartao stat"><div class="rotulo-stat">Para aprovar</div><div class="num">{total_pend}</div><div class="detalhe">aguardando revisão</div></div>
+          <div class="cartao stat destaque"><div class="rotulo-stat">Em divulgação</div><div class="num">{total_aprov}</div><div class="detalhe">em rodízio nos grupos</div></div>
+          <div class="cartao stat"><div class="rotulo-stat">Já postados</div><div class="num">{total_post}</div><div class="detalhe">envios feitos</div></div>
+          <div class="cartao stat"><div class="rotulo-stat">Bots rodando</div><div class="num">{rodando_n}/4</div><div class="detalhe">grupos ativos</div></div>
+        </div>
+        {grafico}
         <h2 class="titulo-secao">Meus grupos</h2>
         <div class="grade g4">{cartoes_grupos}</div>
         <div style="margin-top: 16px;">{ultimos}</div>"""
@@ -1407,7 +1509,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
           <div class="cartao">
             <div class="cabecalho-secao"><h2>Colar link do produto</h2></div>
             <p class="muted" style="margin:4px 0 10px;">Cole só o link e o painel busca foto, preço e vendidos.</p>
-            <div class="linha-compacta">
+            <div class="linha-compacta colar-link">
               <input id="link_busca" placeholder="https://s.shopee.com.br/..." autocomplete="off">
               <button class="btn" type="button" onclick="buscarProduto()">Buscar</button>
             </div>
@@ -1598,7 +1700,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         <div class="grade g4">
           <div class="cartao"><div class="muted">Cliques</div><div class="num">{cliques_txt}</div><div class="muted">não disponível pela API</div></div>
           <div class="cartao"><div class="muted">Pedido</div><div class="num">{estatisticas.get("pedidos", 0)}</div></div>
-          <div class="cartao"><div class="muted">Comissão est. (R$)</div><div class="num">{formatar_reais(estatisticas.get("comissao_estimada", 0))}</div></div>
+          <div class="cartao destaque"><div class="muted">Comissão est. (R$)</div><div class="num">{formatar_reais(estatisticas.get("comissao_estimada", 0))}</div></div>
           <div class="cartao"><div class="muted">Itens vendidos</div><div class="num">{estatisticas.get("itens_vendidos", 0)}</div></div>
           <div class="cartao"><div class="muted">Valor do pedido (R$)</div><div class="num">{formatar_reais(estatisticas.get("valor_pedidos", 0))}</div></div>
           <div class="cartao"><div class="muted">Novos compradores</div><div class="num">{estatisticas.get("novos_compradores", 0)}</div></div>

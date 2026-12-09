@@ -1492,6 +1492,49 @@ def _extrair_conversoes(dados):
     return [], rel.get("scrollId")
 
 
+def serie_diaria(conversoes, dias=90):
+    """Comissão e pedidos por dia, nos últimos N dias.
+
+    Usa o purchaseTime (em segundos) de cada conversão do
+    conversionReport. Devolve uma lista com um item por dia
+    ({"dia": "DD/MM", "comissao": float, "pedidos": int}), sempre
+    com todos os dias do período — dia sem venda fica zerado.
+    Sem conversão com data válida, tudo fica zero (nunca inventa).
+    """
+    dias = max(1, min(int(dias or 90), 90))
+    agora = time.time()
+    # Meia-noite de hoje, em horário local.
+    hoje = time.localtime(agora)
+    inicio_dia = time.mktime((hoje.tm_year, hoje.tm_mon, hoje.tm_mday,
+                              0, 0, 0, 0, 0, -1))
+    serie = []
+    for i in range(dias - 1, -1, -1):
+        dia_ts = inicio_dia - i * 86400
+        rotulo = time.strftime("%d/%m", time.localtime(dia_ts))
+        serie.append({"dia": rotulo, "comissao": 0.0, "pedidos": 0,
+                      "_inicio": dia_ts})
+    for conv in conversoes or []:
+        if not isinstance(conv, dict):
+            continue
+        try:
+            quando = float(conv.get("purchaseTime") or 0)
+        except (TypeError, ValueError):
+            quando = 0
+        if quando <= 0:
+            continue
+        indice = int((quando - inicio_dia) // 86400) + dias - 1
+        if 0 <= indice < dias:
+            try:
+                serie[indice]["comissao"] += float(conv.get("totalCommission") or 0)
+            except (TypeError, ValueError):
+                pass
+            serie[indice]["pedidos"] += 1
+    for ponto in serie:
+        ponto["comissao"] = round(ponto["comissao"], 2)
+        del ponto["_inicio"]
+    return serie
+
+
 def agregar_estatisticas(conversoes):
     """Agrega conversões (formato do conversionReport) em totais.
 
@@ -1556,6 +1599,7 @@ def agregar_estatisticas(conversoes):
         "pedidos_por_status": por_status,
         "top5": top5,
         "vendas_por_item": por_produto,
+        "serie_diaria": serie_diaria(conversoes, 90),
         "cliques": None,  # a API não devolve cliques — nunca inventar
     }
 
