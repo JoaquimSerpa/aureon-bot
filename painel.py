@@ -28,6 +28,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 PASTA = os.path.dirname(os.path.abspath(__file__))
@@ -148,12 +149,16 @@ def salvar_lista(caminho, lista):
 
 
 def listas_grupo(grupo):
-    """Devolve (pendentes, aprovados, postados, pausados) de um grupo."""
+    """Devolve (pendentes, aprovados, postados, pausados) de um grupo.
+
+    Garante ids estáveis nos itens (salvos no arquivo na primeira vez),
+    para o Confirmar/Cancelar/Remover não dependerem da posição na lista.
+    """
     arqs = arquivos_grupo(grupo)
-    return (carregar_lista(arqs["pendentes"]),
-            carregar_lista(arqs["aprovados"]),
+    return (garantir_ids(arqs["pendentes"]),
+            garantir_ids(arqs["aprovados"]),
             carregar_lista(arqs["postados"]),
-            carregar_lista(arqs["pausados"]))
+            garantir_ids(arqs["pausados"]))
 
 
 def chave_oferta(oferta):
@@ -161,6 +166,72 @@ def chave_oferta(oferta):
     nome = str(oferta.get("nome", "")).strip().lower()
     link = str(oferta.get("link_afiliado", "")).strip()
     return nome + "|" + link
+
+
+def id_estavel(item):
+    """Id determinístico de um item, a partir dos dados dele.
+
+    Serve para itens antigos (da busca da Shopee ou manuais) que foram
+    salvos sem "id": o mesmo item sempre gera o mesmo id, em qualquer
+    renderização, sem depender da posição dele na lista.
+    """
+    if item.get("id"):
+        return str(item.get("id"))
+    base = (chave_oferta(item) + "|"
+            + str(item.get("preco_novo", "")) + "|"
+            + str(item.get("vendidos", "")))
+    return hashlib.sha256(base.encode("utf-8")).hexdigest()[:16]
+
+
+def garantir_ids(caminho):
+    """Lê uma lista e garante que todo item tenha um "id" único e fixo.
+
+    Itens sem id ganham um uuid e a lista é salva de volta — assim dois
+    itens idênticos (mesmo nome e mesmo link) continuam distinguíveis.
+    Devolve a lista (com ids).
+    """
+    lista = carregar_lista(caminho)
+    mudou = False
+    vistos = set()
+    for item in lista:
+        if not isinstance(item, dict):
+            continue
+        ident = item.get("id")
+        if not ident or str(ident) in vistos:
+            item["id"] = uuid.uuid4().hex[:12]
+            mudou = True
+        vistos.add(str(item["id"]))
+    if mudou:
+        salvar_lista(caminho, lista)
+    return lista
+
+
+def achar_indice(lista, ident, indice=None):
+    """Acha a posição de um item na lista pelo id estável.
+
+    Tenta, nesta ordem: id guardado, id determinístico, link completo,
+    chave nome+link e, por último, nome+preço (só se houver um único
+    item com esse nome+preço). Se nada bater e um índice válido for
+    dado, usa o índice (compatibilidade com o fluxo antigo).
+    Devolve a posição ou None.
+    """
+    if ident:
+        ident = str(ident)
+        for i, item in enumerate(lista):
+            if isinstance(item, dict) and str(item.get("id", "")) == ident:
+                return i
+        for i, item in enumerate(lista):
+            if isinstance(item, dict) and id_estavel(item) == ident:
+                return i
+        for i, item in enumerate(lista):
+            if isinstance(item, dict) and str(item.get("link_afiliado", "")).strip() == ident:
+                return i
+        for i, item in enumerate(lista):
+            if isinstance(item, dict) and chave_oferta(item) == ident:
+                return i
+    if indice is not None and not ident and 0 <= indice < len(lista):
+        return indice
+    return None
 
 
 def migrar_fila_para_aprovados(grupo):
@@ -190,14 +261,21 @@ def migrar_fila_para_aprovados(grupo):
     return migrados
 
 
-def confirmar_pendente(grupo, indice):
+def _indice_acao(lista, ident, indice):
+    """Posição para confirmar/cancelar/remover: por id, senão por índice."""
+    pos = achar_indice(lista, ident, indice)
+    return pos
+
+
+def confirmar_pendente(grupo, ident=None, indice=None):
     """Move um item de pendentes para aprovados. Devolve o nome ou None."""
     arqs = arquivos_grupo(grupo)
-    pendentes = carregar_lista(arqs["pendentes"])
-    if not (0 <= indice < len(pendentes)):
+    pendentes = garantir_ids(arqs["pendentes"])
+    pos = _indice_acao(pendentes, ident, indice)
+    if pos is None:
         return None
-    item = pendentes.pop(indice)
-    aprovados = carregar_lista(arqs["aprovados"])
+    item = pendentes.pop(pos)
+    aprovados = garantir_ids(arqs["aprovados"])
     if chave_oferta(item) not in {chave_oferta(a) for a in aprovados}:
         item = dict(item)
         item.setdefault("vezes_postado", 0)
@@ -208,24 +286,26 @@ def confirmar_pendente(grupo, indice):
     return item.get("nome", "")
 
 
-def cancelar_pendente(grupo, indice):
+def cancelar_pendente(grupo, ident=None, indice=None):
     """Apaga um item da lista de pendentes. Devolve o nome ou None."""
     arqs = arquivos_grupo(grupo)
-    pendentes = carregar_lista(arqs["pendentes"])
-    if not (0 <= indice < len(pendentes)):
+    pendentes = garantir_ids(arqs["pendentes"])
+    pos = _indice_acao(pendentes, ident, indice)
+    if pos is None:
         return None
-    item = pendentes.pop(indice)
+    item = pendentes.pop(pos)
     salvar_lista(arqs["pendentes"], pendentes)
     return item.get("nome", "")
 
 
-def remover_aprovado(grupo, indice):
+def remover_aprovado(grupo, ident=None, indice=None):
     """Tira um item de Em divulgação. Devolve o nome ou None."""
     arqs = arquivos_grupo(grupo)
-    aprovados = carregar_lista(arqs["aprovados"])
-    if not (0 <= indice < len(aprovados)):
+    aprovados = garantir_ids(arqs["aprovados"])
+    pos = _indice_acao(aprovados, ident, indice)
+    if pos is None:
         return None
-    item = aprovados.pop(indice)
+    item = aprovados.pop(pos)
     salvar_lista(arqs["aprovados"], aprovados)
     config = carregar_config(grupo)
     if aprovados and config.get("indice_rodizio", 0) >= len(aprovados):
@@ -234,14 +314,15 @@ def remover_aprovado(grupo, indice):
     return item.get("nome", "")
 
 
-def reativar_pausado(grupo, indice):
+def reativar_pausado(grupo, ident=None, indice=None):
     """Volta um item pausado para Em divulgação. Devolve o nome ou None."""
     arqs = arquivos_grupo(grupo)
-    pausados = carregar_lista(arqs["pausados"])
-    if not (0 <= indice < len(pausados)):
+    pausados = garantir_ids(arqs["pausados"])
+    pos = _indice_acao(pausados, ident, indice)
+    if pos is None:
         return None
-    item = pausados.pop(indice)
-    aprovados = carregar_lista(arqs["aprovados"])
+    item = pausados.pop(pos)
+    aprovados = garantir_ids(arqs["aprovados"])
     item = dict(item)
     item["aprovado_em"] = time.time()
     aprovados.append(item)
@@ -265,7 +346,9 @@ def adicionar_pendente(grupo, item):
     chaves |= postados
     if chave_oferta(item) in chaves:
         return False
-    pendentes.append(dict(item))
+    item = dict(item)
+    item["id"] = uuid.uuid4().hex[:12]
+    pendentes.append(item)
     salvar_lista(arqs["pendentes"], pendentes)
     return True
 
@@ -815,22 +898,27 @@ def _info_txt(item):
 
 
 def _cartao_produto(item, grupo, indice, aba, voltar=None):
-    """Cartão compacto de um produto (foto pequena, 2 linhas de nome)."""
+    """Cartão compacto de um produto (foto pequena, 2 linhas de nome).
+
+    O botão envia o id estável do item (não a posição na lista): depois
+    que um item some da lista, a posição dos outros muda, mas o id não.
+    """
     if voltar is None:
         voltar = "/?tela=grupo&grupo=" + grupo
+    ident = escapar(id_estavel(item))
     foto = ""
     if item.get("imagem"):
         foto = f'<img src="{escapar(item.get("imagem", ""))}" alt="">'
     if aba == "aprovar":
         botoes = f"""
           <div class="botoes">
-            <form class="ajax-form" method="post" action="/confirmar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn peq" type="submit">Confirmar</button></form>
-            <form class="ajax-form" method="post" action="/cancelar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn sec peq" type="submit">Cancelar</button></form>
+            <form class="ajax-form" method="post" action="/confirmar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="id" value="{ident}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn peq" type="submit">Confirmar</button></form>
+            <form class="ajax-form" method="post" action="/cancelar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="id" value="{ident}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn sec peq" type="submit">Cancelar</button></form>
           </div>"""
     else:
         botoes = f"""
           <div class="botoes">
-            <form class="ajax-form" method="post" action="/remover_aprovado"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn perigo peq" type="submit">Remover</button></form>
+            <form class="ajax-form" method="post" action="/remover_aprovado"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="id" value="{ident}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn perigo peq" type="submit">Remover</button></form>
           </div>"""
     return f"""
       <div class="prod">
@@ -952,7 +1040,7 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
         if paus:
             linhas = "".join(
                 f'<tr><td>{escapar(item.get("nome", ""))}</td>'
-                f'<td><form class="ajax-form" method="post" action="/reativar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="indice" value="{i}"><input type="hidden" name="voltar" value="{escapar("/?tela=grupo&grupo=" + grupo)}"><button class="btn peq" type="submit">Voltar a divulgar</button></form></td></tr>'
+                f'<td><form class="ajax-form" method="post" action="/reativar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="id" value="{escapar(id_estavel(item))}"><input type="hidden" name="indice" value="{i}"><input type="hidden" name="voltar" value="{escapar("/?tela=grupo&grupo=" + grupo)}"><button class="btn peq" type="submit">Voltar a divulgar</button></form></td></tr>'
                 for i, item in enumerate(paus))
             pausados_html = f'<div class="cartao"><h2>Pausados ({len(paus)})</h2><table><tr><th>Produto</th><th></th></tr>{linhas}</table></div>'
         conteudo = f"""
@@ -1399,8 +1487,8 @@ class Painel(BaseHTTPRequestHandler):
             try:
                 indice = int(campo.get("indice", -1))
             except ValueError:
-                indice = -1
-            nome = confirmar_pendente(grupo, indice)
+                indice = None
+            nome = confirmar_pendente(grupo, campo.get("id") or None, indice)
             if not responder_acao(f"Item confirmado e em divulgação: {nome}" if nome else "Não achei esse item para confirmar.",
                                   "" if nome else "Não achei esse item para confirmar."):
                 voltar_com(f"Item confirmado e em divulgação: {nome}" if nome else "Não achei esse item para confirmar.")
@@ -1410,8 +1498,8 @@ class Painel(BaseHTTPRequestHandler):
             try:
                 indice = int(campo.get("indice", -1))
             except ValueError:
-                indice = -1
-            nome = cancelar_pendente(grupo, indice)
+                indice = None
+            nome = cancelar_pendente(grupo, campo.get("id") or None, indice)
             if not responder_acao(f"Item cancelado: {nome}" if nome else "Não achei esse item para cancelar.",
                                   "" if nome else "Não achei esse item para cancelar."):
                 voltar_com(f"Item cancelado: {nome}" if nome else "Não achei esse item para cancelar.")
@@ -1421,8 +1509,8 @@ class Painel(BaseHTTPRequestHandler):
             try:
                 indice = int(campo.get("indice", -1))
             except ValueError:
-                indice = -1
-            nome = remover_aprovado(grupo, indice)
+                indice = None
+            nome = remover_aprovado(grupo, campo.get("id") or None, indice)
             if not responder_acao(f"Item removido da divulgação: {nome}" if nome else "Não achei esse item em divulgação.",
                                   "" if nome else "Não achei esse item em divulgação."):
                 voltar_com(f"Item removido da divulgação: {nome}" if nome else "Não achei esse item em divulgação.")
@@ -1432,8 +1520,8 @@ class Painel(BaseHTTPRequestHandler):
             try:
                 indice = int(campo.get("indice", -1))
             except ValueError:
-                indice = -1
-            nome = reativar_pausado(grupo, indice)
+                indice = None
+            nome = reativar_pausado(grupo, campo.get("id") or None, indice)
             if not responder_acao(f"Item voltou para divulgação: {nome}" if nome else "Não achei esse item pausado.",
                                   "" if nome else "Não achei esse item pausado."):
                 voltar_com(f"Item voltou para divulgação: {nome}" if nome else "Não achei esse item pausado.")
