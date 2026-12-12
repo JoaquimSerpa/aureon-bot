@@ -943,6 +943,14 @@ def _converter_oferta(no):
         imagem = (no.get("imageUrl") or "").strip()
         if imagem:
             oferta["imagem"] = imagem
+        try:
+            taxa_comissao = float(no.get("commissionRate") or 0)
+        except (TypeError, ValueError):
+            taxa_comissao = 0
+        if taxa_comissao > 0:
+            # A API pode mandar a taxa como fração (0.16) ou percentual (16).
+            percentual = taxa_comissao * 100 if taxa_comissao <= 1 else taxa_comissao
+            oferta["comissao_percentual"] = round(percentual, 2)
         return oferta
     except (TypeError, ValueError):
         return None

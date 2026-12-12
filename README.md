@@ -12,7 +12,7 @@ controlados por **um painel só** em http://localhost:8000.
 
 1. O bot busca ofertas na Shopee — mas **não publica direto**.
 2. Tudo que ele acha e passa no filtro vai para **"Para aprovar"** no painel.
-3. Você vê cada item com foto, nome, preços, desconto, vendidos e avaliação, e clica em **Confirmar** ou **Cancelar**.
+3. Você vê cada item com foto inteira em alta resolução, nome, preços, desconto, vendidos, avaliação e a comissão que você ganha nele, e clica em **Confirmar** ou **Cancelar**.
 4. Confirmar move o item para **"Em divulgação"**. Cancelar apaga o item da lista.
 5. O bot só publica itens de "Em divulgação", **em rodízio**: publica 1 por rodada, depois o próximo, e quando acaba a lista volta ao primeiro. O item **não sai** da divulgação depois de publicar.
 6. Para tirar um item da divulgação, clique em **Remover**. Para pausar sem apagar, use a pausa automática (abaixo) ou Remover.
@@ -37,7 +37,10 @@ Você não precisa mexer no código para mudar nada. Tudo se muda no painel.
 Visual novo: dashboard de tela cheia, menu lateral à esquerda
 (Início, 4 grupos, Para aprovar, Em divulgação, Estatísticas,
 Configurações), fundo preto profundo com verde menta, minimalista e
-clean. Cartões de produtos compactos, 4 a 6 por linha no PC.
+clean. Cartões de produtos no padrão "Produtos quentes": fundo branco,
+foto grande e inteira (sem corte e sem serrilhado), foguinho de "em alta",
+abinha verde com a comissão que você ganha no item e só os botões
+Confirmar/Cancelar.
 
 Por ele você:
 
