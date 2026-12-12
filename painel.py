@@ -96,8 +96,6 @@ ICONES = {
     "seta-baixo": '<path d="M12 5v14"/><path d="m19 12-7 7-7-7"/>',
     # Agendador (calendário).
     "calendario": '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
-    # Fogo (item em alta).
-    "fogo": '<path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>',
     # Dica (lâmpada).
     "dica": '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
 }
@@ -847,14 +845,6 @@ def _buscar_produto_por_api(shopid, itemid):
         avaliacao = 0
     if avaliacao > 0:
         produto["avaliacao"] = round(avaliacao, 1)
-    try:
-        taxa_comissao = float(no.get("commissionRate") or 0)
-    except (TypeError, ValueError):
-        taxa_comissao = 0
-    if taxa_comissao > 0:
-        # A API pode mandar a taxa como fração (0.16) ou percentual (16).
-        percentual = taxa_comissao * 100 if taxa_comissao <= 1 else taxa_comissao
-        produto["comissao_percentual"] = round(percentual, 2)
     return produto
 
 
@@ -1141,7 +1131,7 @@ a { color: #2fe6a7; text-decoration: none; }
 .grade { display: grid; gap: 14px; }
 .g2 { grid-template-columns: repeat(2, 1fr); }
 .g4 { grid-template-columns: repeat(4, 1fr); }
-.gprod { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
+.gprod { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
 .cartao { background: linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.015)); border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; padding: 18px; box-shadow: 0 10px 28px rgba(0,0,0,0.35); backdrop-filter: blur(6px); }
 .cartao h2 { margin: 0 0 6px; font-size: 17px; font-weight: 800; letter-spacing: -0.01em; }
 .cartao h3 { margin: 0 0 4px; font-size: 15px; }
@@ -1162,37 +1152,16 @@ input:focus { outline: none; border-color: #2fe6a7; box-shadow: 0 0 0 3px rgba(4
 .aviso { background: #0e2b1f; color: #2fe6a7; border-radius: 14px; padding: 12px 14px; margin-bottom: 16px; font-weight: 700; }
 .erro { background: #2a1414; color: #f08a8a; border-radius: 14px; padding: 12px 14px; margin-bottom: 16px; font-weight: 700; }
 s { color: #4d9c7c; }
-/* Card de produto no padrão "Produtos quentes": fundo branco, foto
-   grande e INTEIRA (contain, sem corte e sem ampliar miniatura, que
-   era o que deixava a imagem serrilhada), foguinho de "em alta",
-   abinha verde de comissão e só Confirmar/Cancelar. */
-.prod { background: #fff; color: #222; border: 1px solid #e7e7e7; border-radius: 16px; padding: 0; overflow: hidden; box-shadow: 0 2px 10px rgba(0,0,0,0.18); display: flex; flex-direction: column; transition: transform .25s ease, border-color .25s ease, box-shadow .25s ease; }
-.prod:hover { transform: translateY(-3px); border-color: #ffd27a; box-shadow: 0 14px 30px rgba(0,0,0,0.35); }
-.prod-foto { position: relative; background: #fff; aspect-ratio: 1 / 1; padding: 20px; display: flex; align-items: center; justify-content: center; }
-.prod-foto img { width: 100%; height: 100%; object-fit: contain; object-position: center; display: block; }
-.prod-foto.sem-foto { color: #aaa; font-size: 13px; font-weight: 700; }
-.foguinho { position: absolute; top: 12px; right: 12px; width: 34px; height: 34px; border-radius: 50%; background: #fff3e0; border: 1px solid #ffe0b2; color: #f97316; display: flex; align-items: center; justify-content: center; }
-.prod-corpo { padding: 2px 16px 16px; display: flex; flex-direction: column; gap: 7px; flex: 1; }
-.prod .em-alta { font-size: 12px; color: #666; display: flex; align-items: center; gap: 5px; }
-.prod .em-alta .icone { color: #f97316; }
-.prod .categoria { font-size: 12px; color: #999; }
-.prod .nome { font-size: 15px; font-weight: 650; line-height: 1.3; min-height: 39px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.prod .preco { white-space: nowrap; }
-.prod .preco b { color: #222; font-size: 21px; font-weight: 800; letter-spacing: -0.01em; }
-.prod .preco s { color: #999; font-size: 13px; margin-right: 6px; }
-.prod .info { font-size: 12px; color: #777; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.prod .comissao { background: #e9f9ee; border: 1px solid #cdeed6; border-radius: 10px; padding: 9px 11px; }
-.prod .comissao small { display: block; color: #5b7a63; font-size: 11.5px; margin-bottom: 1px; }
-.prod .comissao b { color: #159947; font-size: 14px; }
-.prod .selo { background: #e9f9ee; color: #159947; border-color: #cdeed6; align-self: flex-start; }
-.prod form { display: block; }
-.prod .botoes { display: grid; grid-template-columns: 1.45fr 1fr; gap: 8px; margin-top: auto; padding-top: 6px; }
-.prod .botoes.um { grid-template-columns: 1fr; }
-.prod .btn { width: 100%; border-radius: 10px; padding: 12px 8px; font-size: 14px; box-shadow: none; }
-.prod .btn.confirmar { background: #ffb400; border: 1px solid #ffb400; color: #1a1a1a; }
-.prod .btn.confirmar:hover { background: #ffbe2e; box-shadow: 0 6px 16px rgba(255,180,0,0.35); color: #1a1a1a; }
-.prod .btn.cancelar { background: #fff; border: 1px solid #ddd; color: #444; }
-.prod .btn.cancelar:hover { border-color: #bbb; color: #222; box-shadow: none; }
+.prod { background: linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.015)); border: 1px solid rgba(255,255,255,0.08); border-radius: 20px; padding: 12px; overflow: hidden; box-shadow: 0 8px 22px rgba(0,0,0,0.3); transition: transform .3s ease, border-color .3s ease, box-shadow .3s ease; }
+.prod:hover { transform: translateY(-3px); border-color: rgba(47,230,167,0.45); box-shadow: 0 16px 32px rgba(0,0,0,0.45), 0 0 18px rgba(47,230,167,0.12); }
+.prod img { width: 100%; height: 112px; object-fit: cover; border-radius: 16px; background: #0a0f0c; box-shadow: 0 6px 16px rgba(0,0,0,0.35); transition: transform .4s ease; }
+.prod:hover img { transform: scale(1.05); }
+.prod .nome { font-size: 13.5px; font-weight: 700; line-height: 1.35; margin: 10px 0 4px; min-height: 36px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.prod .preco { font-size: 14.5px; white-space: nowrap; }
+.prod .preco b { color: #2fe6a7; font-size: 15.5px; }
+.prod .preco s { color: #3f9d7d; }
+.prod .info { font-size: 12px; color: #93a89b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin: 2px 0 8px; }
+.prod form { display: inline; }
 .botoes { display: flex; gap: 6px; flex-wrap: wrap; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }
 th, td { text-align: left; padding: 11px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); }
@@ -1276,7 +1245,7 @@ h2 svg.icone { vertical-align: -4px; margin-right: 6px; }
   .menu a { display: inline-flex; align-items: center; gap: 6px; margin: 2px; }
   .main { margin-left: 0; padding: 16px; }
   .g4 { grid-template-columns: repeat(2, 1fr); }
-  .gprod { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); }
+  .gprod { grid-template-columns: repeat(2, 1fr); }
   .grupo-pills { grid-template-columns: repeat(2, 1fr); }
   .cliques-bento { grid-template-columns: repeat(2, 1fr); }
   .stats-nexora { grid-template-columns: repeat(2, 1fr); }
@@ -1344,7 +1313,13 @@ h2 svg.icone { vertical-align: -4px; margin-right: 6px; }
 .gc-eletronicos::before { background: linear-gradient(90deg, #2fe6a7, #a78bfa); }
 .gc-roupas::before { background: linear-gradient(90deg, #a78bfa, #2fe6a7); }
 .cartao.gc-casa:hover, .cartao.gc-eletrodomesticos:hover, .cartao.gc-eletronicos:hover, .cartao.gc-roupas:hover { border-color: rgba(47,230,167,0.45); box-shadow: 0 14px 32px rgba(0,0,0,0.4), 0 0 20px rgba(47,230,167,0.12); }
-/* Cartões de produto: visual definido na regra .prod acima. */
+/* Cartões de produto: barra de gradiente e glow só em menta no hover. */
+.prod { position: relative; }
+.prod::before { content: ""; position: absolute; top: 0; left: 14px; right: 14px; height: 3px; border-radius: 99px; background: linear-gradient(90deg, #2fe6a7, #a78bfa); opacity: 0; transition: opacity .3s ease; }
+.prod:hover::before { opacity: 1; }
+.prod:hover { transform: translateY(-4px); border-color: rgba(47,230,167,0.45); box-shadow: 0 18px 34px rgba(0,0,0,0.5), 0 0 22px rgba(47,230,167,0.14); }
+.prod:hover img { transform: scale(1.08); }
+.prod .preco b { text-shadow: 0 0 14px rgba(47,230,167,0.35); }
 /* Botão violeta (segundo acento). */
 .btn.violeta { background: linear-gradient(180deg, #c4b5fd, #a78bfa); color: #1e1033; box-shadow: 0 0 0 1px rgba(167,139,250,0.45), 0 6px 18px rgba(167,139,250,0.25); }
 .btn.violeta:hover { box-shadow: 0 0 0 1px rgba(167,139,250,0.8), 0 8px 26px rgba(167,139,250,0.4); }
@@ -1431,63 +1406,8 @@ def _info_txt(item):
     return " · ".join(partes)
 
 
-def _imagem_alta_resolucao(imagem):
-    """Devolve a foto no maior tamanho que a URL permite.
-
-    A Shopee serve miniatura quando a URL traz sufixo de thumbnail
-    (_tn) ou regra de resize (@resize_...). Ampliar essa miniatura no
-    card era o que deixava a imagem serrilhada, então aqui a gente
-    volta para o arquivo original, sem inventar endereço novo: só
-    tira o sufixo conhecido de miniatura/resize.
-    """
-    url = str(imagem or "").strip()
-    if not url:
-        return ""
-    url = re.sub(r"@resize_[^/?#]+", "", url)
-    url = re.sub(r"_tn(?=(\.[a-zA-Z0-9]+)?([?#]|$))", "", url)
-    return url
-
-
-def _comissao_percentual(item):
-    """Percentual de comissão do item, ou None se a Shopee não informou.
-
-    Aceita o campo novo (comissao_percentual, já em %) e taxas cruas
-    antigas (comissao_taxa/commissionRate, como fração ou percentual).
-    """
-    for chave in ("comissao_percentual", "comissao_taxa", "commissionRate"):
-        try:
-            valor = float(item.get(chave) or 0)
-        except (TypeError, ValueError):
-            valor = 0
-        if valor > 0:
-            if chave == "comissao_percentual":
-                return valor
-            return valor * 100 if valor <= 1 else valor
-    return None
-
-
-def _comissao_txt(item):
-    """Abinha verde de comissão do card: % e quanto ganha no item."""
-    percentual = _comissao_percentual(item)
-    if percentual is None:
-        return ('<div class="comissao"><small>Comissão</small>'
-                '<b>Não informada pela Shopee</b></div>')
-    try:
-        preco = float(item.get("preco_novo") or 0)
-    except (TypeError, ValueError):
-        preco = 0
-    ganho = preco * percentual / 100
-    pct_txt = f"{percentual:.2f}".rstrip("0").rstrip(".").replace(".", ",")
-    return (f'<div class="comissao"><small>Comissão {pct_txt}%</small>'
-            f'<b>Você ganha ~{formatar_reais(ganho)}</b></div>')
-
-
 def _cartao_produto(item, grupo, indice, aba, voltar=None):
-    """Cartão de produto no padrão "Produtos quentes".
-
-    Foto grande e inteira em fundo branco (sem corte), foguinho de
-    "em alta", preço, abinha verde de comissão e só Confirmar/Cancelar
-    (em divulgação, só Remover). Sem botão de loja nem de detalhes.
+    """Cartão compacto de um produto (foto pequena, 2 linhas de nome).
 
     O botão envia o id estável do item (não a posição na lista): depois
     que um item some da lista, a posição dos outros muda, mas o id não.
@@ -1495,49 +1415,33 @@ def _cartao_produto(item, grupo, indice, aba, voltar=None):
     if voltar is None:
         voltar = "/?tela=grupo&grupo=" + grupo
     ident = escapar(id_estavel(item))
-    imagem = _imagem_alta_resolucao(item.get("imagem", ""))
-    if imagem:
-        foto = (f'<div class="prod-foto"><img src="{escapar(imagem)}" '
-                f'alt="{escapar(item.get("nome", ""))}" loading="lazy" '
-                f'decoding="async">'
-                f'<span class="foguinho" title="Em alta">'
-                f'{icone("fogo", 17)}</span></div>')
-    else:
-        foto = (f'<div class="prod-foto sem-foto">Sem foto'
-                f'<span class="foguinho" title="Em alta">'
-                f'{icone("fogo", 17)}</span></div>')
-    categoria = (str(item.get("categoria") or "").strip()
-                 or GRUPOS.get(grupo, {}).get("nome", ""))
+    foto = ""
+    if item.get("imagem"):
+        foto = f'<img src="{escapar(item.get("imagem", ""))}" alt="">'
     selo = ""
     if aba == "aprovar" and eh_menor_preco(grupo, item):
-        selo = f'<span class="selo">{icone("seta-baixo", 12)} menor preço já visto</span>'
-    info = _info_txt(item)
-    info_html = f'<div class="info">{info}</div>' if info else ""
+        selo = f'<span class="selo">{icone("seta-baixo", 12)} menor preço já visto</span><br>'
     if aba == "aprovar":
         botoes = f"""
           <div class="botoes">
-            <form class="ajax-form" method="post" action="/confirmar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="id" value="{ident}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn confirmar" type="submit">Confirmar</button></form>
-            <form class="ajax-form" method="post" action="/cancelar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="id" value="{ident}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn cancelar" type="submit">Cancelar</button></form>
+            <form class="ajax-form" method="post" action="/confirmar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="id" value="{ident}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn peq" type="submit">Confirmar</button></form>
+            <form class="ajax-form" method="post" action="/cancelar"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="id" value="{ident}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn sec peq" type="submit">Cancelar</button></form>
           </div>"""
     else:
         botoes = f"""
-          <div class="botoes um">
-            <form class="ajax-form" method="post" action="/remover_aprovado"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="id" value="{ident}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn cancelar" type="submit">Remover</button></form>
+          <div class="botoes">
+            <form class="ajax-form" method="post" action="/remover_aprovado"><input type="hidden" name="grupo" value="{grupo}"><input type="hidden" name="id" value="{ident}"><input type="hidden" name="indice" value="{indice}"><input type="hidden" name="voltar" value="{escapar(voltar)}"><button class="btn perigo peq" type="submit">Remover</button></form>
           </div>"""
     return f"""
       <div class="prod">
         {foto}
-        <div class="prod-corpo">
-          <div class="em-alta">{icone("fogo", 13)}<span>Em alta em {escapar(categoria)}</span></div>
-          <div class="categoria">{escapar(categoria)}</div>
-          <div class="nome">{escapar(item.get("nome", ""))}</div>
-          <div class="preco">{_preco_txt(item)}</div>
-          {info_html}
-          {_comissao_txt(item)}
-          {selo}
-          {botoes}
-        </div>
+        <div class="nome">{escapar(item.get("nome", ""))}</div>
+        <div class="preco">{_preco_txt(item)}</div>
+        <div class="info">{_info_txt(item)}</div>
+        {selo}
+        {botoes}
       </div>"""
+
 
 def _grade_produtos(itens, grupo, aba, vazio, voltar=None):
     if not itens:
@@ -1796,7 +1700,6 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
                 <input id="link_afiliado" name="link_afiliado" placeholder="Cole o link da Shopee aqui" required>
                 <input type="hidden" id="vendidos" name="vendidos" value="">
                 <input type="hidden" id="imagem" name="imagem" value="">
-                <input type="hidden" id="comissao_percentual" name="comissao_percentual" value="">
                 <button class="btn bloco" type="submit">Adicionar para aprovar</button>
               </details>
             </form>
@@ -2200,12 +2103,10 @@ def pagina(tela="inicio", grupo="casa", periodo=30, mensagem="", erro="",
       if (dados.categoria) document.getElementById("categoria_item").value = dados.categoria;
       document.getElementById("vendidos").value = (dados.vendidos !== null && dados.vendidos !== undefined) ? dados.vendidos : "";
       document.getElementById("imagem").value = dados.imagem || "";
-      document.getElementById("comissao_percentual").value = (dados.comissao_percentual !== null && dados.comissao_percentual !== undefined) ? dados.comissao_percentual : "";
       var htmlPrevia = '<div class="cartao" style="margin-top:10px;"><strong>' + textoSeguro(dados.nome) + '</strong><br>';
       if (dados.preco_antigo) htmlPrevia += '<s>' + formatarPreco(dados.preco_antigo) + '</s> ';
       if (dados.preco_novo) htmlPrevia += '<b style="color:#2fe6a7;">R$ ' + formatarPreco(dados.preco_novo) + '</b><br>';
       if (dados.vendidos !== null && dados.vendidos !== undefined) htmlPrevia += 'Vendidos: ' + dados.vendidos + '<br>';
-      if (dados.comissao_percentual) htmlPrevia += 'Comissão: ' + String(dados.comissao_percentual).replace('.', ',') + '%<br>';
       htmlPrevia += '<small class="muted">Confira e corrija no formulário, se precisar.</small></div>';
       caixa.innerHTML = htmlPrevia;
       var detalhes = document.querySelector("details.manual");
@@ -2458,12 +2359,6 @@ class Painel(BaseHTTPRequestHandler):
                 pass
             if campo.get("imagem", "").strip():
                 item["imagem"] = campo.get("imagem", "").strip()
-            try:
-                comissao = float(str(campo.get("comissao_percentual", "")).replace(",", "."))
-                if comissao > 0:
-                    item["comissao_percentual"] = round(comissao, 2)
-            except (TypeError, ValueError):
-                pass
             if item["nome"] and item["link_afiliado"] and item["preco_antigo"] > 0:
                 if adicionar_pendente(grupo, item):
                     voltar_com("Item adicionado em Para aprovar! Confirme ele para entrar em divulgação.")
